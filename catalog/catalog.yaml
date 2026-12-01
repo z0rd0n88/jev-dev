@@ -63,9 +63,7 @@ sources:
     - {name: "my-skills:daily-loop", category: claude-setup}
     - {name: "my-skills:drift-status-check", category: work-tracking, also: [plan-and-spec], invoke: user}
     - {name: "my-skills:dw-review", category: review-and-audit}
-    - {name: "my-skills:dw-review-codex", category: review-and-audit, invoke: "off"}
     - {name: "my-skills:finding-fixer", category: review-and-audit}
-    - {name: "my-skills:finding-fixer-codex", category: review-and-audit, invoke: "off"}
     - {name: "my-skills:i-have-adhd", category: writing-and-communication, action: prompt, invoke: user}
     - {name: "my-skills:inversion", category: think-and-research}
     - {name: "my-skills:iron-ham-split", category: git-and-release}
@@ -286,7 +284,6 @@ sources:
     - {name: gemini-api-dev, category: build-code, invoke: "off"}  # by-name
     - {name: gemini-live-api-dev, category: build-code, invoke: "off"}  # by-name
     - {name: grill-me, category: think-and-research, also: [plan-and-spec], invoke: user}
-    - {name: grill-with-docs, category: plan-and-spec, also: [design-architecture], invoke: user}
     - {name: handoff, category: work-tracking, invoke: user}
     - {name: hindsight2020, category: work-tracking, also: [review-and-audit], invoke: user}
     - {name: hyper-jev, category: build-code, also: [agents-and-automation]}
@@ -309,7 +306,6 @@ sources:
     - {name: reverse-engineer-anything, category: think-and-research, invoke: "off"}  # by-name
     - {name: security-review, category: security, invoke: "off"}
     - {name: setup-matt-pocock-skills, category: claude-setup, invoke: "off"}
-    - {name: tdd, category: test, invoke: user}  # parked 2026-11-21 in favour of my-skills:addyosmani-test-driven-development
     - {name: to-questionnaire, category: plan-and-spec, invoke: user}
     - {name: triage, category: work-tracking, invoke: user}
     - {name: wait-what, category: writing-and-communication, invoke: user}
@@ -351,7 +347,6 @@ sources:
     - {name: github-ops, category: git-and-release}
     - {name: grilling, category: think-and-research, also: [plan-and-spec], invoke: user}
     - {name: hf-cli, category: build-code, invoke: "off"}  # by-name
-    - {name: implement, category: build-code, invoke: user}
     - {name: implement-spec, category: build-code, invoke: user}
     - {name: knowledge-ops, category: claude-setup}
     - {name: migrate-to-shoehorn, category: build-code, invoke: "off"}

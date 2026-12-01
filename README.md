@@ -172,7 +172,7 @@ Compare `category-v1` with `balanced-shards-v2` only when both observation files
 - **`ClaudesMods:prd`**, high confidence.
 - **`superpowers:systematic-debugging`**, high confidence.
 - **`superpowers:brainstorming`**, medium confidence.
-- **`superpowers:test-driven-development`**, ambiguous: `tdd` and `my-skills:addyosmani-test-driven-development` overlap.
+- **`superpowers:test-driven-development`** is now `my-skills:addyosmani-test-driven-development`. The overlapping `tdd` skill was deleted.
 
 Each prompt runs in three fresh agent sessions: baseline, Jev suggestion, and gold-label suggestion. Claude's first `Skill` call and Codex's first observed `SKILL.md` read count as loads. Covered prompts count as wrong when the first load differs from the label; uncovered prompts count as needless when any skill loads. The observations file checkpoints after routing and each arm, so the same command resumes interrupted work. A changed roster, router version, host, or agent model requires a new observations file.
 
