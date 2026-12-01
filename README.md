@@ -118,7 +118,7 @@ python3 tests/test_router.py
 
 - a category, plus optional `also` categories;
 - an `action`: `prompt`, `session` or `agent`;
-- an `invoke` value. Only `auto` entries are routed: `user` marks skills that must not self-trigger, `internal` marks subagents spawned by another skill, and `"off"` mirrors `skillOverrides`.
+- an `invoke` value: `user` marks skills that must not self-trigger, `internal` marks subagents spawned by another skill, and `"off"` mirrors `skillOverrides`. On a live roster only `auto` entries are routed. Library mode also routes `user` and `"off"` entries, because it hands the pick over as a file to read and the host's switches do not apply; `internal` entries and commands stay out.
 
 Agents carry `kind: agent` and sit in their own namespace, so a skill and an agent can share a name. Each agent lists the repos whose `.claude/agents` hold a copy in `projects`. With `--roster live`, routing reads only the host's roster, so parked skills and agents are never picked. Library mode (below) routes them too.
 
@@ -133,7 +133,7 @@ python3 tests/test_router_category.py
 
 ### Library mode (no live roster)
 
-`--roster library` makes the router choose from the whole catalog, so nothing needs to sit in the host's skill listing. Each routable catalog entry resolves to its file through the path templates in `catalog/library.yaml`: parked skills, agents, and `my-skills` from its checkout. The router then deploys only its pick, as a hint that names the file. A skill hint reads "read that file and follow it"; an agent hint says to run the file's instructions as a subagent. `JEV_LIBRARY` points at another templates file.
+`--roster library` makes the router choose from the whole catalog, so nothing needs to sit in the host's skill listing. Each catalog skill and agent tagged `auto`, `user` or `"off"` resolves to its file through the path templates in `catalog/library.yaml`: parked skills, agents, and `my-skills` from its checkout. The router then deploys only its pick, as a hint that names the file. A skill hint reads "read that file and follow it"; an agent hint says to run the file's instructions as a subagent. `JEV_LIBRARY` points at another templates file.
 
 ```bash
 python3 skill_router.py --roster library catalog
@@ -172,7 +172,7 @@ Compare `category-v1` with `balanced-shards-v2` only when both observation files
 - **`ClaudesMods:prd`**, high confidence.
 - **`superpowers:systematic-debugging`**, high confidence.
 - **`superpowers:brainstorming`**, medium confidence.
-- **`superpowers:test-driven-development`**, ambiguous: `tdd` and `my-skills:addyosmani-test-driven-development` overlap.
+- **`superpowers:test-driven-development`** is now `my-skills:addyosmani-test-driven-development`. The overlapping `tdd` skill was deleted.
 
 Each prompt runs in three fresh agent sessions: baseline, Jev suggestion, and gold-label suggestion. Claude's first `Skill` call and Codex's first observed `SKILL.md` read count as loads. Covered prompts count as wrong when the first load differs from the label; uncovered prompts count as needless when any skill loads. The observations file checkpoints after routing and each arm, so the same command resumes interrupted work. A changed roster, router version, host, or agent model requires a new observations file.
 

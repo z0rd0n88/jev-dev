@@ -4,7 +4,9 @@
   categories, actions and duplicate names, so a typo fails loudly instead of hiding a skill.
 - assign() gives every live-roster entry a category with its provenance: the catalog entry
   ("manual"), else a keyword rule ("rule:<hits>"), else "uncategorized".
-- pools() lists the routable names per category: invoke "auto" only, including `also`.
+- pools() lists the routable names per category, including `also`. On a live roster that is
+  invoke "auto" only. A library entry is deployed by file path, so the host's "user" and "off"
+  switches do not stop it: library() also returns those, and only "internal" stays out.
 - rank() trims a large pool by request relevance: inverse-frequency weighting with name hits
   worth 3 and description hits worth 2, after agentic-awesome-skills' outcomeDiscovery.ts.
 - library() resolves each routable catalog entry to its file on disk through the path
@@ -29,6 +31,7 @@ LIBRARY_FILE = Path(os.environ.get("JEV_LIBRARY") or CATALOG_DIR / "library.yaml
 KINDS = {"skill", "command", "agent"}
 ACTIONS = {"prompt", "session", "agent"}
 INVOKES = {"auto", "user", "internal", "off"}
+LIBRARY_INVOKES = {"auto", "user", "off"}
 REASONS = {"manual", "override", "rule"}
 ENTRY_FIELDS = {"name", "category", "also", "kind", "action", "invoke", "reason", "projects"}
 AGENT_PREFIX = "agent:"
@@ -117,7 +120,8 @@ def assign(entries: list[dict], categories: dict, catalog: dict) -> list[dict]:
     for entry in entries:
         known = catalog.get(entry["name"])
         if known:
-            assigned.append({**known, "name": entry["name"]})
+            routable = bool(entry.get("by_file")) or known["invoke"] == "auto"
+            assigned.append({**known, "name": entry["name"], "routable": routable})
             continue
         category, hits = rule_category(entry["name"], entry["description"], categories)
         assigned.append(
@@ -126,6 +130,7 @@ def assign(entries: list[dict], categories: dict, catalog: dict) -> list[dict]:
                 "category": category or "uncategorized",
                 "also": [],
                 "invoke": "auto",
+                "routable": True,
                 "action": "session",
                 "reason": f"rule:{','.join(hits)}" if category else "uncategorized",
             }
@@ -136,7 +141,7 @@ def assign(entries: list[dict], categories: dict, catalog: dict) -> list[dict]:
 def pools(assigned: list[dict]) -> dict[str, list[str]]:
     grouped: dict[str, list[str]] = {}
     for entry in assigned:
-        if entry["invoke"] != "auto":
+        if not entry["routable"]:
             continue
         for category in [entry["category"], *entry["also"]]:
             grouped.setdefault(category, []).append(entry["name"])
@@ -191,7 +196,11 @@ def front_matter(path: Path) -> tuple[dict, str]:
 
 
 def library(catalog: dict, library_file: Path = LIBRARY_FILE) -> tuple[list[dict], list[str]]:
-    """Router entries for every routable catalog entry whose file resolves, plus the misses.
+    """Router entries for every catalog skill and agent whose file resolves, plus the misses.
+
+    Entries tagged "user" or "off" are included: those switches govern the host's own skill
+    loading, and a library pick is handed over as a file to read. "internal" entries and
+    commands are left out.
 
     library.yaml maps a catalog source to path templates tried in order. {plugin} and {skill}
     are the parts of the name around its last ':' (agents use their bare name); ~, $VARS and
@@ -201,7 +210,7 @@ def library(catalog: dict, library_file: Path = LIBRARY_FILE) -> tuple[list[dict
     entries, missing = [], []
     for key, entry in sorted(catalog.items()):
         templates = sources.get(entry["source"])
-        if entry["invoke"] != "auto" or not templates:
+        if entry["invoke"] not in LIBRARY_INVOKES or entry["kind"] == "command" or not templates:
             continue
         plugin, _, skill = entry["name"].rpartition(":")
         path = next(
@@ -231,6 +240,7 @@ def library(catalog: dict, library_file: Path = LIBRARY_FILE) -> tuple[list[dict
                 "body": body,
                 "path": str(path.resolve()),
                 "kind": entry["kind"],
+                "by_file": True,
             }
         )
     return entries, missing
@@ -245,7 +255,7 @@ def coverage(entries: list[dict], categories: dict, catalog: dict) -> dict:
         "from_catalog": sum(e["reason"] == "manual" for e in assigned),
         "from_rule": sorted(e["name"] for e in assigned if e["reason"].startswith("rule:")),
         "uncategorized": sorted(e["name"] for e in assigned if e["category"] == "uncategorized"),
-        "not_routable": sorted(e["name"] for e in assigned if e["invoke"] != "auto"),
+        "not_routable": sorted(e["name"] for e in assigned if not e["routable"]),
         "catalog_entries_not_live": sorted(
             k for k in set(catalog) - live if not k.startswith(AGENT_PREFIX)
         ),

@@ -34,6 +34,9 @@ def check_resolution(tmp: Path) -> dict:
     write(tmp / "cache/ThinkTime/1.0/skills/idea/SKILL.md", "no frontmatter at all")
     write(tmp / "agents/debugger.md", "---\ndescription: Debugs things.\n---\nAgent body.")
     write(tmp / "mine/skills/hidden/SKILL.md", "---\ndescription: user only\n---\n")
+    write(tmp / "mine/skills/muted/SKILL.md", "---\ndescription: switched off\n---\n")
+    write(tmp / "mine/skills/inner/SKILL.md", "---\ndescription: spawned by another skill\n---\n")
+    write(tmp / "mine/skills/cmd/SKILL.md", "---\ndescription: a command\n---\n")
     library_file = write(
         tmp / "library.yaml",
         "sources:\n"
@@ -44,6 +47,9 @@ def check_resolution(tmp: Path) -> dict:
     catalog = {
         "my-skills:fix-it": entry("my-skills:fix-it", "my-skills"),
         "my-skills:hidden": entry("my-skills:hidden", "my-skills", invoke="user"),
+        "my-skills:muted": entry("my-skills:muted", "my-skills", invoke="off"),
+        "my-skills:inner": entry("my-skills:inner", "my-skills", invoke="internal"),
+        "my-skills:cmd": entry("my-skills:cmd", "my-skills", kind="command", invoke="user"),
         "my-skills:gone": entry("my-skills:gone", "my-skills"),
         "ThinkTime:idea": entry("ThinkTime:idea", "local-plugins"),
         "agent:debugger": entry("agent:debugger", "agents-parked", kind="agent"),
@@ -51,7 +57,19 @@ def check_resolution(tmp: Path) -> dict:
     }
     entries, missing = catalog_module.library(catalog, library_file)
     by_name = {e["name"]: e for e in entries}
-    assert set(by_name) == {"my-skills:fix-it", "ThinkTime:idea", "agent:debugger"}, by_name
+    assert set(by_name) == {
+        "my-skills:fix-it",
+        "my-skills:hidden",
+        "my-skills:muted",
+        "ThinkTime:idea",
+        "agent:debugger",
+    }, by_name
+    assert all(e["by_file"] for e in entries)
+    grouped = catalog_module.pools(catalog_module.assign(entries, {}, catalog))
+    assert {"my-skills:hidden", "my-skills:muted"} <= set(grouped["debug"]), grouped
+    live = [{k: v for k, v in e.items() if k != "by_file"} for e in entries]
+    live_pool = catalog_module.pools(catalog_module.assign(live, {}, catalog))["debug"]
+    assert "my-skills:hidden" not in live_pool and "my-skills:muted" not in live_pool, live_pool
     assert missing == ["my-skills:gone"], missing
     assert by_name["my-skills:fix-it"]["description"] == "Find the root cause."
     assert by_name["my-skills:fix-it"]["body"] == "Body text."
