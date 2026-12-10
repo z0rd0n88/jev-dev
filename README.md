@@ -420,13 +420,13 @@ bash smoke.sh <claude|codex|agy> <bash|write|compact|ask|ask-skill|skill> [--rea
 
 ## Install check
 
-`python3 check_install.py` prints a feature × host table showing whether each feature is wired at project scope. It only reads configs; it never edits them or trusts a Codex hook. `--root PATH` and `--home PATH` override the repo and home directories; `--scope user` reads the user-scope files instead (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, the three user skill dirs) and first prints `jevdev checkout: <branch> @ <sha>`. The skill-router hook has no row.
+`python3 check_install.py` prints a feature × host table showing whether each feature is wired at project scope. It only reads configs; it never edits them or trusts a Codex hook. `--root PATH` and `--home PATH` override the repo and home directories; `--scope user` reads the user-scope files instead (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, the three user skill dirs) and first prints `jevdev checkout: <branch> @ <sha>`. The skill-router hook has no row. The `workflow router hook` row is `ok` when a `UserPromptSubmit` hook runs `workflow-router/hooks/jev_route.py` (from my-skills, not this repo's copy); `install_user.py` does not install it, and the row does not check the skill itself.
 
 | Cell | Meaning |
 |---|---|
 | `ok` | wired (and, for Codex hooks, trusted) |
 | `n/a (unavailable)` | the host has no such feature (agy compaction advisor, the pruner outside Claude) |
-| `n/a (user scope only)` | the pruner loads from `~/.claude/settings.json` alone; read it with `--scope user` |
+| `n/a (user scope only)` | the pruner and the workflow router hook load from `~/.claude/settings.json` alone; read them with `--scope user` |
 | `missing` | config absent, malformed, or lacking the entry; exit code 1 |
 | `untrusted` | Codex has no `hooks.state` trust entry for the hook in `~/.codex/config.toml`; trust it in `codex` via `/hooks`. Alone it keeps exit code 0 |
 
@@ -436,7 +436,7 @@ python3 tests/test_check_install.py
 
 ## User-scope install
 
-Runs the gates, advisor, and skills in every repo on this machine from the primary checkout, logging to `~/.local/state/jevdev/`. The skill router is not installed at user scope. In `--user` mode, each hook stands down in a repo whose project config already runs that same script, so no double rows.
+Runs the gates, advisor, and skills in every repo on this machine from the primary checkout, logging to `~/.local/state/jevdev/`. `install_user.py` does not install the skill router, but a user-scope `~/.claude/settings.json` can run it by hand as a `UserPromptSubmit` hook (`--roster library`, no `--user`), so in a repo whose project config also runs it, it fires twice. In `--user` mode, each hook stands down in a repo whose project config already runs that same script, so no double rows.
 
 1. `python3 install_user.py` (idempotent; `--home` and `--jevdev` override the defaults, `--remove` deletes what it owns). It merges `~/.codex/hooks.json`, writes the `jevdev` hook in `~/.gemini/config/hooks.json`, links the two skills into `~/.agents/skills` and `~/.gemini/antigravity-cli/skills`, links `jev` and `jev-selfcheck` into `~/.local/bin`, creates `~/.local/state/jevdev`, and prints the Claude snippet. A real file or directory at a link path is refused (exit 2) and nothing changes, so move an existing `~/.local/bin/jev` copy aside first.
 2. Claude: open a ClaudeConfig PR with the printed snippet (`~/.claude/settings.json` hooks, the `CLAUDE_CODE_PLUGIN_DIRS` entry that loads `pruner/`, two `Edit` deny rules for `pruner/` and `with_jev_key.sh`, plus two `ln -s` lines for the Claude skill links). Merge and pull it while no Claude session runs; running sessions rewrite that file.

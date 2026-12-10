@@ -23,6 +23,7 @@ FEATURES = [
     "compaction advisor",
     "ask_jev_files CLI",
     "bash output pruner",
+    "workflow router hook",
 ]
 CLAUDE_WRITE = ["Write", "Edit", "NotebookEdit"]
 AGY_WRITE = ["write_to_file", "replace_file_content", "multi_replace_file_content"]
@@ -211,6 +212,20 @@ def check(root, home, scope):
         "ask_jev_files CLI": {h: cli for h in HOSTS},
         "bash output pruner": {
             "claude": pruner_cell(claude, home) if scope == "user" else "n/a (user scope only)",
+            "codex": "n/a (unavailable)",
+            "agy": "n/a (unavailable)",
+        },
+        # The hook comes from my-skills' workflow-router skill, not this repo, so only user scope is read.
+        "workflow router hook": {
+            "claude": ok(
+                find(
+                    hook_entries(claude, "UserPromptSubmit"),
+                    lambda m: True,
+                    "workflow-router/hooks/jev_route.py hook",
+                )
+            )
+            if scope == "user"
+            else "n/a (user scope only)",
             "codex": "n/a (unavailable)",
             "agy": "n/a (unavailable)",
         },

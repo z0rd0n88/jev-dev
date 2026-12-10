@@ -20,7 +20,10 @@ FEATURES = [
     "compaction advisor",
     "ask_jev_files CLI",
     "bash output pruner",
+    "workflow router hook",
 ]
+PRUNER_LIKE = ["bash output pruner", "workflow router hook"]  # Claude user scope only
+ROUTER = "workflow router hook"
 HOOK_KEYS = ["pre_tool_use:0:0", "pre_tool_use:1:0", "stop:0:0"]
 
 
@@ -84,10 +87,10 @@ def check_all_ok():
             for host, cell in cells.items():
                 want = "ok"
                 if (feature, host) == ("compaction advisor", "agy") or (
-                    feature == "bash output pruner" and host != "claude"
+                    feature in PRUNER_LIKE and host != "claude"
                 ):
                     want = "n/a (unavailable)"
-                elif feature == "bash output pruner":
+                elif feature in PRUNER_LIKE:
                     want = "n/a (user scope only)"
                 assert cell == want, (feature, host, cell)
         r = run_cli(root, home)
@@ -211,6 +214,34 @@ def apply_claude_snippet(home, snippet):
         (home / ".claude/skills" / name).symlink_to(JEVDEV / ".agents/skills" / name)
 
 
+ROUTER_CMD = "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py hook"
+
+
+def add_router_hook(home, command=ROUTER_CMD):
+    """Add a UserPromptSubmit hook running `command` to the tmp home's Claude settings."""
+    path = home / ".claude/settings.json"
+    settings = json.loads(path.read_text())
+    settings.setdefault("hooks", {})["UserPromptSubmit"] = [
+        {"hooks": [{"type": "command", "command": command}]}
+    ]
+    path.write_text(json.dumps(settings))
+
+
+def check_workflow_router_hook():
+    """The row reads ok only for a UserPromptSubmit hook that runs workflow-router's jev_route.py hook."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, snippet = user_home(tmp)
+        apply_claude_snippet(home, snippet)
+        cell = lambda: check_install.check(JEVDEV, home, "user")[ROUTER]["claude"]
+        assert cell() == "missing"
+        add_router_hook(home, "python3 ~/Projects/other/jev_route.py hook")
+        assert cell() == "missing"
+        add_router_hook(home, "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py ask 'x'")
+        assert cell() == "missing"
+        add_router_hook(home)
+        assert cell() == "ok"
+
+
 def check_user_scope():
     """AC-8.4: before the Claude snippet every claude wiring cell is missing; after it, all ok; exit 1 then 0."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -224,9 +255,11 @@ def check_user_scope():
             "write gate",
             "compaction advisor",
             "bash output pruner",
+            ROUTER,
         ]:
             assert table[feature]["claude"] == "missing", (feature, table[feature])
         assert table["bash output pruner"]["codex"] == "n/a (unavailable)", table
+        assert table[ROUTER]["codex"] == table[ROUTER]["agy"] == "n/a (unavailable)", table
         for feature in ["hyper-jev skill", "ask-jev skill"]:
             assert table[feature]["codex"] == table[feature]["agy"] == "ok", table[feature]
         for feature in ["bash gate", "write gate", "compaction advisor"]:
@@ -238,7 +271,11 @@ def check_user_scope():
 
         apply_claude_snippet(home, snippet)
         table = check_install.check(JEVDEV, home, "user")
-        assert all(cell == "ok" for row in table.values() for cell in [row["claude"]]), table
+        # The snippet is install_user's; the router hook comes from my-skills, so it stays missing here.
+        assert all(row["claude"] == "ok" for f, row in table.items() if f != ROUTER), table
+        assert table[ROUTER]["claude"] == "missing", table
+        add_router_hook(home)
+        assert check_install.check(JEVDEV, home, "user")[ROUTER]["claude"] == "ok"
         r = run_user(home)
         assert r.returncode == 0, (r.stdout, r.stderr)  # untrusted alone keeps exit 0
 
