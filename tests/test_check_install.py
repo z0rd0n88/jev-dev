@@ -95,9 +95,9 @@ def check_all_ok():
                 assert cell == want, (feature, host, cell)
         r = run_cli(root, home)
         assert r.returncode == 0, (r.stdout, r.stderr)
-        assert (
-            "| bash gate |" in r.stdout and "ok (unavailable here)" not in r.stdout
-        ), r.stdout
+        assert "| bash gate |" in r.stdout and "ok (unavailable here)" not in r.stdout, (
+            r.stdout
+        )
 
 
 def check_missing_stop():
@@ -183,14 +183,7 @@ def check_malformed():
 
 def run_user(home):
     return subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "check_install.py"),
-            "--scope",
-            "user",
-            "--home",
-            str(home),
-        ],
+        [sys.executable, str(ROOT / "check_install.py"), "--scope", "user", "--home", str(home)],
         capture_output=True,
         text=True,
         timeout=30,
@@ -221,9 +214,7 @@ def apply_claude_snippet(home, snippet):
         (home / ".claude/skills" / name).symlink_to(JEVDEV / ".agents/skills" / name)
 
 
-ROUTER_CMD = (
-    "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py hook"
-)
+ROUTER_CMD = "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py hook"
 
 
 def add_router_hook(home, command=ROUTER_CMD):
@@ -237,13 +228,15 @@ def add_router_hook(home, command=ROUTER_CMD):
 
 
 def check_workflow_router_hook():
-    """The row reads ok only for a UserPromptSubmit hook that runs workflow-router's jev_route.py."""
+    """The row reads ok only for a UserPromptSubmit hook that runs workflow-router's jev_route.py hook."""
     with tempfile.TemporaryDirectory() as tmp:
         home, snippet = user_home(tmp)
         apply_claude_snippet(home, snippet)
         cell = lambda: check_install.check(JEVDEV, home, "user")[ROUTER]["claude"]
         assert cell() == "missing"
         add_router_hook(home, "python3 ~/Projects/other/jev_route.py hook")
+        assert cell() == "missing"
+        add_router_hook(home, "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py ask 'x'")
         assert cell() == "missing"
         add_router_hook(home)
         assert cell() == "ok"
@@ -266,29 +259,20 @@ def check_user_scope():
         ]:
             assert table[feature]["claude"] == "missing", (feature, table[feature])
         assert table["bash output pruner"]["codex"] == "n/a (unavailable)", table
-        assert table[ROUTER]["codex"] == table[ROUTER]["agy"] == "n/a (unavailable)", (
-            table
-        )
+        assert table[ROUTER]["codex"] == table[ROUTER]["agy"] == "n/a (unavailable)", table
         for feature in ["hyper-jev skill", "ask-jev skill"]:
-            assert table[feature]["codex"] == table[feature]["agy"] == "ok", table[
-                feature
-            ]
+            assert table[feature]["codex"] == table[feature]["agy"] == "ok", table[feature]
         for feature in ["bash gate", "write gate", "compaction advisor"]:
             assert table[feature]["codex"] == "untrusted", (feature, table[feature])
         assert table["bash gate"]["agy"] == table["write gate"]["agy"] == "ok", table
         assert table["compaction advisor"]["agy"] == "n/a (unavailable)", table
         r = run_user(home)
-        assert r.returncode == 1 and r.stdout.startswith("jevdev checkout: "), (
-            r.stdout,
-            r.stderr,
-        )
+        assert r.returncode == 1 and r.stdout.startswith("jevdev checkout: "), (r.stdout, r.stderr)
 
         apply_claude_snippet(home, snippet)
         table = check_install.check(JEVDEV, home, "user")
         # The snippet is install_user's; the router hook comes from my-skills, so it stays missing here.
-        assert all(row["claude"] == "ok" for f, row in table.items() if f != ROUTER), (
-            table
-        )
+        assert all(row["claude"] == "ok" for f, row in table.items() if f != ROUTER), table
         assert table[ROUTER]["claude"] == "missing", table
         add_router_hook(home)
         assert check_install.check(JEVDEV, home, "user")[ROUTER]["claude"] == "ok"
@@ -302,15 +286,10 @@ def check_pruner_dir_must_hold_the_plugin():
         home, snippet = user_home(tmp)
         apply_claude_snippet(home, snippet)
         settings = json.loads((home / ".claude/settings.json").read_text())
-        assert settings["env"]["CLAUDE_CODE_PLUGIN_DIRS"] == f"{JEVDEV}/pruner", (
-            settings["env"]
-        )
+        assert settings["env"]["CLAUDE_CODE_PLUGIN_DIRS"] == f"{JEVDEV}/pruner", settings["env"]
         settings["env"]["CLAUDE_CODE_PLUGIN_DIRS"] = f"{tmp}/nope/pruner"
         (home / ".claude/settings.json").write_text(json.dumps(settings))
-        assert (
-            check_install.check(JEVDEV, home, "user")["bash output pruner"]["claude"]
-            == "missing"
-        )
+        assert check_install.check(JEVDEV, home, "user")["bash output pruner"]["claude"] == "missing"
 
 
 def check_pruner_dir_accepts_tilde_and_needs_this_plugin():
@@ -319,18 +298,13 @@ def check_pruner_dir_accepts_tilde_and_needs_this_plugin():
         home, snippet = user_home(tmp)
         apply_claude_snippet(home, snippet)
         settings = json.loads((home / ".claude/settings.json").read_text())
-        for name, plugin, want in (
-            ("pinned", "jev-pruner", "ok"),
-            ("pruner", "other", "missing"),
-        ):
+        for name, plugin, want in (("pinned", "jev-pruner", "ok"), ("pruner", "other", "missing")):
             manifest = home / name / ".claude-plugin/plugin.json"
             manifest.parent.mkdir(parents=True)
             manifest.write_text(json.dumps({"name": plugin}))
             settings["env"]["CLAUDE_CODE_PLUGIN_DIRS"] = f"~/{name}"
             (home / ".claude/settings.json").write_text(json.dumps(settings))
-            cell = check_install.check(JEVDEV, home, "user")["bash output pruner"][
-                "claude"
-            ]
+            cell = check_install.check(JEVDEV, home, "user")["bash output pruner"]["claude"]
             assert cell == want, (name, cell)
 
 
