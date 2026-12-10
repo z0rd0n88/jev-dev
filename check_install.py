@@ -23,6 +23,7 @@ FEATURES = [
     "compaction advisor",
     "ask_jev_files CLI",
     "bash output pruner",
+    "workflow router hook",
 ]
 CLAUDE_WRITE = ["Write", "Edit", "NotebookEdit"]
 AGY_WRITE = ["write_to_file", "replace_file_content", "multi_replace_file_content"]
@@ -76,7 +77,11 @@ def skill_cells(dirs, name, linked):
 
     def cell(d):
         entry = d / name
-        return "ok" if (entry / "SKILL.md").is_file() and (entry.is_symlink() or not linked) else "missing"
+        return (
+            "ok"
+            if (entry / "SKILL.md").is_file() and (entry.is_symlink() or not linked)
+            else "missing"
+        )
 
     return {h: cell(dirs[h]) for h in HOSTS}
 
@@ -114,10 +119,15 @@ def pruner_cell(settings, home):
     dirs = env.get("CLAUDE_CODE_PLUGIN_DIRS") if isinstance(env, dict) else None
     entries = dirs.split(os.pathsep) if isinstance(dirs, str) else []
     manifests = [
-        load(Path(re.sub(r"^~(?=/)", str(home), d)) / ".claude-plugin/plugin.json", json.load)
+        load(
+            Path(re.sub(r"^~(?=/)", str(home), d)) / ".claude-plugin/plugin.json",
+            json.load,
+        )
         for d in entries
     ]
-    found = any(isinstance(m, dict) and m.get("name") == "jev-pruner" for m in manifests)
+    found = any(
+        isinstance(m, dict) and m.get("name") == "jev-pruner" for m in manifests
+    )
     return "ok" if found else "missing"
 
 
@@ -210,7 +220,23 @@ def check(root, home, scope):
         },
         "ask_jev_files CLI": {h: cli for h in HOSTS},
         "bash output pruner": {
-            "claude": pruner_cell(claude, home) if scope == "user" else "n/a (user scope only)",
+            "claude": pruner_cell(claude, home)
+            if scope == "user"
+            else "n/a (user scope only)",
+            "codex": "n/a (unavailable)",
+            "agy": "n/a (unavailable)",
+        },
+        # The hook comes from my-skills' workflow-router skill, not this repo, so only user scope is read.
+        "workflow router hook": {
+            "claude": ok(
+                find(
+                    hook_entries(claude, "UserPromptSubmit"),
+                    lambda m: True,
+                    "workflow-router/hooks/jev_route.py",
+                )
+            )
+            if scope == "user"
+            else "n/a (user scope only)",
             "codex": "n/a (unavailable)",
             "agy": "n/a (unavailable)",
         },
@@ -238,7 +264,9 @@ def main(argv=None):
         git = lambda *a: subprocess.run(
             ["git", "-C", args.root, "rev-parse", *a], capture_output=True, text=True
         ).stdout.strip()
-        print(f"jevdev checkout: {git('--abbrev-ref', 'HEAD') or '?'} @ {git('--short', 'HEAD') or '?'}")
+        print(
+            f"jevdev checkout: {git('--abbrev-ref', 'HEAD') or '?'} @ {git('--short', 'HEAD') or '?'}"
+        )
     print(render(table))
     return (
         1 if any(c == "missing" for row in table.values() for c in row.values()) else 0
