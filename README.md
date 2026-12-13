@@ -37,7 +37,7 @@ Opening this repo in a host turns these hooks on. Every hook command runs throug
 
 | Event | Script | Claude (`.claude/settings.json`) | Codex (`.codex/config.toml`) | agy (`.agents/hooks.json`) |
 |---|---|---|---|---|
-| `UserPromptSubmit` | `skill_router.py hook` | yes (90 s timeout) | yes (90 s timeout) | no |
+| `UserPromptSubmit` | `skill_router.py hook` | no: the [user-scope hook](#user-scope-install) runs it | yes (90 s timeout) | no |
 | `PreToolUse` | `scope_sentinel.py hook` | `Bash`; `Write`, `Edit`, `NotebookEdit` | `Bash`; `apply_patch` | `run_command`; `write_to_file`, `replace_file_content`, `multi_replace_file_content` |
 | `Stop` | `compact_advisor.py hook` | yes | yes | no |
 
@@ -99,7 +99,7 @@ python3 tests/test_router.py
 
 - `measure` discovers the host-visible roster without a Jev call, but it still calls the host CLI: on Claude, `claude -p "Say OK." --model haiku --max-budget-usd 0.10` and `claude plugin list --json`; on Codex, `codex debug prompt-input`. `route`, `benchmark`, and `hook` repeat that discovery on every call.
 - `route` sends one request's text to Jev.
-- `hook` is the project `UserPromptSubmit` hook. It reads the prompt from stdin and, when the router suggests a skill, adds the suggestion to the host's context. Any error fails open with a `systemMessage`.
+- `hook` is the `UserPromptSubmit` hook (user scope on Claude, project scope on Codex). It reads the prompt from stdin and, when the router suggests a skill, adds the suggestion to the host's context. Any error fails open with a `systemMessage`.
 - `sample` reads local session files (default `$CLAUDE_CONFIG_DIR/projects` or `$CODEX_HOME/sessions`) and writes candidate prompts of 50 to 1,000 characters; it does not upload transcript files. Its pattern filter is only a first pass, so review every sampled prompt before using it in a live benchmark.
 
 `skill_router.py` has no agy host; `skill_router_agy.py` wraps the same router for agy: `python3 skill_router_agy.py {measure | route REQUEST | hook}`. It discovers skills under `$GEMINI_HOME` (`config/skills`, `antigravity-cli/skills`, `antigravity-cli/builtin/skills`, and `config/plugins/*/skills/*/SKILL.md`), and `hook` answers an agy `PreInvocation` event with an `ephemeralMessage`, failing open. Nothing wires it in, and no test covers it.
@@ -145,7 +145,7 @@ A library-mode benchmark runs every Claude arm with no skills (`--disable-slash-
 
 `catalog` reports coverage of the live roster without a Jev call. It lists skills tagged by rule, skills left uncategorized, catalog entries missing from the roster, pool sizes, and the size of request 1. Tag every uncategorized skill in `catalog.yaml` before you benchmark.
 
-This repo's own Claude `UserPromptSubmit` hook runs `--roster library --router category-nogate-v2 hook`. Every routed prompt appends one row to `skill-router.jsonl` in `$JEV_LOG_DIR`, or this checkout's ignored `.local/` (mode 0600). A row holds the prompt (through `redact_strict`, clipped to 500 characters), the suggestion and its fit, the best fit, the categories, and the cost. A failed route logs an `error` row. Review real picks with `tail .local/skill-router.jsonl`.
+The user-scope Claude `UserPromptSubmit` hook runs `--roster library --router category-nogate-v2 hook` from the primary checkout. Every routed prompt appends one row to `skill-router.jsonl` in `$JEV_LOG_DIR` (`~/.local/state/jevdev/` at user scope), or this checkout's ignored `.local/` (mode 0600). A row holds the prompt (through `redact_strict`, clipped to 500 characters), the suggestion and its fit, the best fit, the categories, and the cost. A failed route logs an `error` row. Review real picks with `tail ~/.local/state/jevdev/skill-router.jsonl`.
 
 ## Authored pilot
 
@@ -436,7 +436,7 @@ python3 tests/test_check_install.py
 
 ## User-scope install
 
-Runs the gates, advisor, and skills in every repo on this machine from the primary checkout, logging to `~/.local/state/jevdev/`. `install_user.py` does not install the skill router, but a user-scope `~/.claude/settings.json` can run it by hand as a `UserPromptSubmit` hook (`--roster library`, no `--user`), so in a repo whose project config also runs it, it fires twice. In `--user` mode, each hook stands down in a repo whose project config already runs that same script, so no double rows.
+Runs the gates, advisor, and skills in every repo on this machine from the primary checkout, logging to `~/.local/state/jevdev/`. `install_user.py` does not install the skill router; add it by hand to `~/.claude/settings.json` as a `UserPromptSubmit` hook (`--roster library`). This repo's `.claude/settings.json` does not run it, so it fires once here too. In `--user` mode, each hook stands down in a repo whose project config already runs that same script, so no double rows.
 
 1. `python3 install_user.py` (idempotent; `--home` and `--jevdev` override the defaults, `--remove` deletes what it owns). It merges `~/.codex/hooks.json`, writes the `jevdev` hook in `~/.gemini/config/hooks.json`, links the two skills into `~/.agents/skills` and `~/.gemini/antigravity-cli/skills`, links `jev` and `jev-selfcheck` into `~/.local/bin`, creates `~/.local/state/jevdev`, and prints the Claude snippet. A real file or directory at a link path is refused (exit 2) and nothing changes, so move an existing `~/.local/bin/jev` copy aside first.
 2. Claude: open a ClaudeConfig PR with the printed snippet (`~/.claude/settings.json` hooks, the `CLAUDE_CODE_PLUGIN_DIRS` entry that loads `pruner/`, two `Edit` deny rules for `pruner/` and `with_jev_key.sh`, plus two `ln -s` lines for the Claude skill links). Merge and pull it while no Claude session runs; running sessions rewrite that file.
