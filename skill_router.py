@@ -36,6 +36,10 @@ DESC_LIMIT = 240
 ROSTER_MODES = ("live", "library")
 AGENT_CWD = PROJECT_ROOT / ".local" / "agent-cwd"
 HOOK_LOG_PROMPT_CHARS = 500
+# The hook routes neither replies too short to name a task (workflow-router's jev_route.py uses
+# the same cutoff) nor prompts another agent or a background task wrote.
+HOOK_MIN_PROMPT_CHARS = 25
+HOOK_NOT_TYPED = ("<agent-message", "<task-notification>")
 WIDE_LIMIT = 60
 SHORTLIST = 3
 SHARD_SIZE = 255
@@ -1119,7 +1123,11 @@ def run_prompt_hook(host: str, router: str = ROUTER_VERSION, roster_mode: str = 
     try:
         event = json.load(sys.stdin)
         prompt = event.get("prompt") if isinstance(event, dict) else None
-        if not isinstance(prompt, str) or not prompt.strip():
+        if (
+            not isinstance(prompt, str)
+            or len(prompt.strip()) < HOOK_MIN_PROMPT_CHARS
+            or prompt.lstrip().startswith(HOOK_NOT_TYPED)
+        ):
             return
         row = hook_row(host, router, roster_mode, prompt)
         entries = entries_for(host, roster_mode)

@@ -101,6 +101,7 @@ python3 tests/test_router.py
 - `route` sends one request's text to Jev.
 - `hook` is the `UserPromptSubmit` hook (user scope on Claude, project scope on Codex). It reads the prompt from stdin and, when the router suggests a skill, adds the suggestion to the host's context. Any error fails open with a `systemMessage`.
 - `sample` reads local session files (default `$CLAUDE_CONFIG_DIR/projects` or `$CODEX_HOME/sessions`) and writes candidate prompts of 50 to 1,000 characters; it does not upload transcript files. Its pattern filter is only a first pass, so review every sampled prompt before using it in a live benchmark.
+- `hook` skips prompts under 25 characters and prompts that start with `<agent-message` or `<task-notification>` (another agent's or a background task's message): no Jev call, no hint, no log row.
 
 `skill_router.py` has no agy host; `skill_router_agy.py` wraps the same router for agy: `python3 skill_router_agy.py {measure | route REQUEST | hook}`. It discovers skills under `$GEMINI_HOME` (`config/skills`, `antigravity-cli/skills`, `antigravity-cli/builtin/skills`, and `config/plugins/*/skills/*/SKILL.md`), and `hook` answers an agy `PreInvocation` event with an `ephemeralMessage`, failing open. Nothing wires it in, and no test covers it.
 

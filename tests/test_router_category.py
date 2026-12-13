@@ -104,8 +104,17 @@ def check_hook_log() -> None:
             assert row["suggestion"] == "superpowers:systematic-debugging" and row["suggestion_fit"] == 0.9
             assert row["router_version"] == "category-nogate-v2" and row["roster_mode"] == "library"
             router.entries_for = lambda host, mode: 1 / 0
-            assert "failed open" in run_hook("Anything")
+            assert "failed open" in run_hook("Anything else worth checking here?")
             assert json.loads(log.read_text().splitlines()[1])["error"] == "ZeroDivisionError"
+            # Too short to route, or not typed by the user: no Jev call, no hint, no log row.
+            calls = len(MockJev.calls)
+            for skipped in (
+                "Not yet",
+                '<agent-message from="a1">\n[Subagent hand-back] Find why this test fails in utils.py',
+                "<task-notification>\n<summary>Background job finished; find why it failed</summary>",
+            ):
+                assert run_hook(skipped) == "", skipped
+            assert len(MockJev.calls) == calls and len(log.read_text().splitlines()) == 2
         finally:
             router.entries_for = old_entries
             if old_dir is None:
