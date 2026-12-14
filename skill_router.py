@@ -21,6 +21,7 @@ import yaml
 
 from jev_patterns import PRICE_PER_MILLION_INPUT, call, input_tokens, model_name
 from redaction import redact_strict
+from scope_sentinel import TAG_BLOCK
 import skill_catalog
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -36,6 +37,10 @@ DESC_LIMIT = 240
 ROSTER_MODES = ("live", "library")
 AGENT_CWD = PROJECT_ROOT / ".local" / "agent-cwd"
 HOOK_LOG_PROMPT_CHARS = 500
+# The hook routes neither replies too short to name a task (workflow-router's jev_route.py uses
+# the same cutoff) nor prompts another agent, session or background task wrote.
+HOOK_MIN_PROMPT_CHARS = 25
+HOOK_NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message")
 WIDE_LIMIT = 60
 SHORTLIST = 3
 SHARD_SIZE = 255
@@ -1109,17 +1114,31 @@ def hook_row(host: str, router: str, roster_mode: str, prompt: str) -> dict:
     }
 
 
+def hook_skip_reason(prompt: str) -> str | None:
+    """'not_typed', 'short', or None to route. Harness blocks such as <system-reminder> are not typed text."""
+    typed = TAG_BLOCK.sub("", prompt).strip()
+    if prompt.lstrip().startswith(HOOK_NOT_TYPED) or typed.startswith(HOOK_NOT_TYPED):
+        return "not_typed"
+    return "short" if len(typed) < HOOK_MIN_PROMPT_CHARS else None
+
+
 def run_prompt_hook(host: str, router: str = ROUTER_VERSION, roster_mode: str = "live") -> None:
     """Route a host UserPromptSubmit event and return a non-blocking hint.
 
     Every routed prompt appends a row to hook_log_path(): the redacted, clipped prompt,
     the pick and its fit, the categories and the cost, so real use can be reviewed later.
+    A skipped prompt appends a `skipped` row without the prompt and makes no Jev call.
     """
     row = None
     try:
         event = json.load(sys.stdin)
         prompt = event.get("prompt") if isinstance(event, dict) else None
-        if not isinstance(prompt, str) or not prompt.strip():
+        if not isinstance(prompt, str):
+            return
+        if reason := hook_skip_reason(prompt):
+            skip = hook_row(host, router, roster_mode, prompt)
+            del skip["prompt"]
+            log_hook_pick({**skip, "skipped": reason})
             return
         row = hook_row(host, router, roster_mode, prompt)
         entries = entries_for(host, roster_mode)

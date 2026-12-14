@@ -104,8 +104,29 @@ def check_hook_log() -> None:
             assert row["suggestion"] == "superpowers:systematic-debugging" and row["suggestion_fit"] == 0.9
             assert row["router_version"] == "category-nogate-v2" and row["roster_mode"] == "library"
             router.entries_for = lambda host, mode: 1 / 0
-            assert "failed open" in run_hook("Anything")
+            assert "failed open" in run_hook("Anything else worth checking here?")
             assert json.loads(log.read_text().splitlines()[1])["error"] == "ZeroDivisionError"
+            # Too short to route, or not typed by the user: no Jev call, no hint, and a `skipped` row
+            # without the prompt. A routable roster is back in place, so a prompt that slipped through
+            # would reach MockJev.
+            router.entries_for = lambda host, mode: ROSTER
+            calls = len(MockJev.calls)
+            short = "Find why tests fail here"
+            assert len(short) == 24
+            skipped = {
+                short: "short",
+                "<system-reminder>\nYou are in a worktree.\n</system-reminder>\nYes, merge": "short",
+                '  <agent-message from="a1">\n[Subagent hand-back] Find why this test fails in utils.py': "not_typed",
+                "<task-notification>\n<summary>Background job finished; find why it failed</summary>\n</task-notification>": "not_typed",
+                '<cross-session-message from="local_1">Find why this test fails in utils.py</cross-session-message>': "not_typed",
+            }
+            for prompt, reason in skipped.items():
+                assert run_hook(prompt) == "", prompt
+                last = json.loads(log.read_text().splitlines()[-1])
+                assert last.get("skipped") == reason and "prompt" not in last, (prompt, last)
+            assert len(MockJev.calls) == calls
+            assert "superpowers:systematic-debugging" in run_hook(short + "!")  # 25 characters: routed
+            assert len(MockJev.calls) > calls
         finally:
             router.entries_for = old_entries
             if old_dir is None:

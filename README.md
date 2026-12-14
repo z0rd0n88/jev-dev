@@ -101,6 +101,7 @@ python3 tests/test_router.py
 - `route` sends one request's text to Jev.
 - `hook` is the `UserPromptSubmit` hook (user scope on Claude, project scope on Codex). It reads the prompt from stdin and, when the router suggests a skill, adds the suggestion to the host's context. Any error fails open with a `systemMessage`.
 - `sample` reads local session files (default `$CLAUDE_CONFIG_DIR/projects` or `$CODEX_HOME/sessions`) and writes candidate prompts of 50 to 1,000 characters; it does not upload transcript files. Its pattern filter is only a first pass, so review every sampled prompt before using it in a live benchmark.
+- `hook` skips prompts with under 25 characters of typed text (harness blocks such as `<system-reminder>` don't count) and prompts that start with `<agent-message`, `<task-notification` or `<cross-session-message` (another agent's, session's or background task's message): no Jev call and no hint, and the log gets a `skipped` row (`short` or `not_typed`) without the prompt.
 
 `skill_router.py` has no agy host; `skill_router_agy.py` wraps the same router for agy: `python3 skill_router_agy.py {measure | route REQUEST | hook}`. It discovers skills under `$GEMINI_HOME` (`config/skills`, `antigravity-cli/skills`, `antigravity-cli/builtin/skills`, and `config/plugins/*/skills/*/SKILL.md`), and `hook` answers an agy `PreInvocation` event with an `ephemeralMessage`, failing open. Nothing wires it in, and no test covers it.
 
@@ -145,7 +146,7 @@ A library-mode benchmark runs every Claude arm with no skills (`--disable-slash-
 
 `catalog` reports coverage of the live roster without a Jev call. It lists skills tagged by rule, skills left uncategorized, catalog entries missing from the roster, pool sizes, and the size of request 1. Tag every uncategorized skill in `catalog.yaml` before you benchmark.
 
-The user-scope Claude `UserPromptSubmit` hook runs `--roster library --router category-nogate-v2 hook` from the primary checkout. Every routed prompt appends one row to `skill-router.jsonl` in `$JEV_LOG_DIR` (`~/.local/state/jevdev/` at user scope), or this checkout's ignored `.local/` (mode 0600). A row holds the prompt (through `redact_strict`, clipped to 500 characters), the suggestion and its fit, the best fit, the categories, and the cost. A failed route logs an `error` row. Review real picks with `tail ~/.local/state/jevdev/skill-router.jsonl`.
+The user-scope Claude `UserPromptSubmit` hook runs `--roster library --router category-nogate-v2 hook` from the primary checkout. Every routed prompt appends one row to `skill-router.jsonl` in `$JEV_LOG_DIR` (`~/.local/state/jevdev/` at user scope), or this checkout's ignored `.local/` (mode 0600). A row holds the prompt (through `redact_strict`, clipped to 500 characters), the suggestion and its fit, the best fit, the categories, and the cost. A failed route logs an `error` row, and a skipped prompt a `skipped` row with no prompt; leave both out when counting routed calls. Review real picks with `tail ~/.local/state/jevdev/skill-router.jsonl`.
 
 ## Authored pilot
 
