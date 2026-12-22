@@ -37,6 +37,7 @@ def tool(second: int, name: str, **inputs) -> dict:
     }
 
 
+WRAPPED_OLD = f"<system-reminder>\nAn older session.\n</system-reminder>\n{ASK}"
 SESSIONS = {
     # A Skill call under another plugin's prefix, then the same hint again once the skill is loaded.
     "skill": [
@@ -66,6 +67,11 @@ SESSIONS = {
         hint(241),
         tool(242, "Read", file_path=FILE),
     ],
+    # Two sessions get the same hint for the same prompt at once; only the second follows it.
+    "twin-a": [prompt(360, ASK), hint(361), tool(362, "Read", file_path="/a.py")],
+    "twin-b": [prompt(360, ASK), hint(361), tool(362, "Read", file_path=FILE)],
+    # Older rows logged the raw prompt, wrapper included.
+    "raw": [prompt(420, WRAPPED_OLD), hint(421), tool(422, "Read", file_path=FILE)],
 }
 LOG = [
     (2, ASK),
@@ -74,6 +80,9 @@ LOG = [
     (182, ASK),
     (242, f"{ASK} again"),
     (300, "<agent-message>\nFind why this test fails"),
+    (362, ASK, {"session_id": "twin-b", "typed_chars": 3000}),
+    (362, ASK, {"session_id": "twin-a"}),
+    (422, WRAPPED_OLD),
 ]
 
 
@@ -85,8 +94,8 @@ def main() -> None:
             lines = [json.dumps(e, separators=(",", ":")) for e in events]
             (root / f"projects/p/{name}.jsonl").write_text("\n".join(lines))
         rows = [
-            {"ts": stamp(at), "prompt": text, "suggestion": "pack:debug-it"}
-            for at, text in LOG
+            {"ts": stamp(at), "prompt": text, "suggestion": "pack:debug-it", **dict(*more)}
+            for at, text, *more in LOG
         ]
         (root / "log.jsonl").write_text("\n".join(map(json.dumps, rows)))
         command = [
@@ -111,7 +120,11 @@ def main() -> None:
             "ignored",
             "followed",
             "unmatched",
+            "followed",
+            "ignored",
+            "followed",
         ], out
+        assert out[6]["typed_chars"] == 3000 and out[7]["typed_chars"] == len(ASK), out
         assert [x["kind"] for x in out] == [
             "typed, 20+",
             "typed, under 20",
@@ -119,8 +132,9 @@ def main() -> None:
             "typed, 20+",
             "typed, 20+",
             "agent-message",
+            *["typed, 20+"] * 3,
         ], out
-        assert [x["raw_prompt_found"] for x in out] == [True] * 5 + [False], out
+        assert [x["raw_prompt_found"] for x in out] == [True] * 5 + [False] + [True] * 3, out
         assert ASK not in done.stdout + (root / "out.jsonl").read_text()
         # Without --log it reads the log the hook writes to, and an empty window is a message, not a traceback.
         (root / "log.jsonl").rename(root / "skill-router.jsonl")

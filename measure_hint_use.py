@@ -172,7 +172,7 @@ def main() -> None:
     ]
     rows = [r for r in rows if args.since <= r["ts"] < args.until and r.get("prompt")]
     if not rows:
-        raise SystemExit(f"no routed prompts in {args.log} in that window")
+        raise SystemExit(f"no routed prompts in {args.log} from {args.since or 'the start'} to {args.until}")
     start = seconds(rows[0]["ts"])
     paths = [
         p
@@ -187,15 +187,16 @@ def main() -> None:
             if event[1] == "prompt":
                 # Rows without hook_rule logged the raw prompt, later ones only the typed text.
                 for key in {head(event[2]), head(typed_text(event[2]))}:
-                    prompts[key].append((event[0], event[2]))
+                    prompts[key].append((event[0], event[2], path.stem))
             elif event[1] == "hint":
                 hints[event[2]].append((event[0], path, i))
 
     out, used = [], set()
     for row in rows:
         at = seconds(row["ts"])
+        ours = lambda session: row.get("session_id") in (None, session)  # older rows name no session
         raw = min(
-            (p for p in prompts[head(row["prompt"])] if abs(p[0] - at) < WINDOW),
+            (p for p in prompts[head(row["prompt"])] if abs(p[0] - at) < WINDOW and ours(p[2])),
             key=lambda p: abs(p[0] - at),
             default=None,
         )
@@ -203,7 +204,7 @@ def main() -> None:
         item = {
             "ts": row["ts"],
             "kind": kind_of(text),
-            "typed_chars": len(typed_text(text)),
+            "typed_chars": row.get("typed_chars", len(typed_text(text))),
             "raw_prompt_found": bool(raw),
             "roster": str(row.get("roster_sha256"))[:12],
         }
@@ -212,7 +213,7 @@ def main() -> None:
             near = sorted(
                 (abs(h[0] - at), str(h[1]), h[2])
                 for h in hints[name]
-                if abs(h[0] - at) < WINDOW and h[1:] not in used
+                if abs(h[0] - at) < WINDOW and h[1:] not in used and ours(h[1].stem)
             )
             item |= {
                 "suggestion": skill,

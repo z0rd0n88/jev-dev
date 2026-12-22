@@ -41,15 +41,18 @@ HOOK_LOG_PROMPT_CHARS = 500
 # ponytail: length counts code points, so a full task in Chinese or Japanese can fall under the cutoff; count wide
 # characters double if such prompts appear.
 HOOK_MIN_PROMPT_CHARS = 20
-# Top-level folders are listed, not looked up on disk: /run and /init are both folders and commands.
+# A name with an extension or a listed top-level folder is a path. Folders are listed, not looked up on disk, because
+# /run and /init are both folders and commands. Any other one-part path, such as /data, counts as a command.
 HOOK_SLASH_COMMAND = re.compile(
-    r"/(?!(?:bin|boot|dev|etc|home|lib|media|mnt|opt|proc|root|sbin|srv|sys|tmp|usr|var)\s)[\w:.-]+(?:\s|$)"
+    r"/(?!(?:bin|boot|dev|etc|home|lib(?:32|64)?|media|mnt|opt|proc|root|sbin|snap|srv|sys|tmp|usr|var)[:.]*(?:\s|$)|[\w:-]*\.\w)[\w:.-]+(?:\s|$)"
 )
 HOOK_NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message", "<side-sessions-event")
 # Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
-# Both start a line; a tag the user mentions mid-line stays.
+# A real block opens with its tag alone on a line, so a tag the user mentions stays. A whole block the user pastes
+# looks the same as a real one and is removed.
 HOOK_WRAPPER = re.compile(
-    r"^<(system-reminder|artifact-view-context|in-app-browser-context)\b[^>]*>.*?</\1>"
+    r"(?:^|(?<=>))[ \t]*<(system-reminder|artifact-view-context)\b[^>]*>\r?\n.*?</\1>(?=\s|<|\Z)"
+    r"|^[ \t]*<in-app-browser-context\b[^>]*>.*?</in-app-browser-context>"
     r"|^<!-- (?:reply(?: \d+)?|attach) -->\n(?:>[^\n]*(?:\n|\Z))*",
     re.S | re.M,
 )

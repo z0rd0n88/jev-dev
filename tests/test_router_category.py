@@ -125,7 +125,11 @@ def check_hook_log() -> None:
                 "<!-- reply 1 -->\n> Find why this test fails in utils.py\n> and in main.py\n\nwhat changed": "short",
                 "/idea": "slash",
                 "<system-reminder>\nYou are in a worktree.\n</system-reminder>\n/my-skills:idea Find why this test fails in utils.py": "slash",
+                "/run find why this test fails": "slash",  # also a folder, but listed as a command
+                "/init find why this test fails": "slash",
                 "<!-- attach -->\n> Find why this test fails in utils.py": "short",
+                "<system-reminder>\nA\n</system-reminder> <system-reminder>\nFind why this fails\n</system-reminder>\nok": "short",
+                "  <system-reminder>\nFind why this test fails in utils.py\n</system-reminder>\nok": "short",
                 '<artifact-view-context artifact="a1">\nThe user is viewing page 3 of the report.\n</artifact-view-context>\nfix it': "short",
                 '<system-reminder source="app">\nYou are in a worktree.\n</system-reminder>\nYes, merge': "short",
                 '<in-app-browser-context source="x">\nThe open tab is a dashboard.\n</in-app-browser-context>\nok': "short",
@@ -139,7 +143,14 @@ def check_hook_log() -> None:
             assert len(MockJev.calls) == calls
             assert "superpowers:systematic-debugging" in run_hook(short + "!")  # 20 characters: routed
             assert len(MockJev.calls) > calls
-            for path in ("/home/alex/utils.py fails; find why", "/tmp is full, find why"):  # a path, not a command
+            for path in (  # a path, not a command
+                "/home/alex/utils.py fails; find why",
+                "/tmp is full, find why",
+                "/etc has wrong permissions",
+                "/var: no space left on device",
+                "/README.md is out of date",
+                "/.env is not loaded, why",
+            ):
                 assert "superpowers:systematic-debugging" in run_hook(path), path
             # Jev and the log get only the typed text; a > line the user typed is theirs.
             calls, typed = len(MockJev.calls), "Find why this test fails:\n> AssertionError in utils.py"
@@ -149,12 +160,16 @@ def check_hook_log() -> None:
             assert "HOSTTEXT" not in sent and json.dumps(typed)[1:-1] in sent, sent
             last = json.loads(log.read_text().splitlines()[-1])
             assert last["prompt"] == typed and last["typed_chars"] == len(typed), last
-            assert last["session_id"] == "s1" and last["hook_rule"] == router.HOOK_RULE, last
-            # A tag the user mentions mid-line is theirs, even with a real block after it.
-            typed = "Find why <system-reminder> is kept but </system-reminder> is not"
-            for prompt in (typed, f"{typed}\n<system-reminder>\nHOSTTEXT\n</system-reminder>"):
-                run_hook(prompt)
-                assert json.loads(log.read_text().splitlines()[-1]).get("prompt") == typed, prompt
+            assert last["session_id"] == "s1" and last["hook_rule"] == 2, last
+            # A tag the user mentions is theirs, even with a real block after it.
+            for typed in (
+                "Find why <system-reminder> is kept but </system-reminder> is not",
+                "<system-reminder> is kept but </system-reminder> is not, find why",
+                "Fix these tags:\n<system-reminder> is dropped\nand more typed text here",
+            ):
+                for prompt in (typed, f"{typed}\n<system-reminder>\nHOSTTEXT\n</system-reminder>"):
+                    run_hook(prompt)
+                    assert json.loads(log.read_text().splitlines()[-1]).get("prompt") == typed, prompt
         finally:
             router.entries_for = old_entries
             if old_dir is None:
