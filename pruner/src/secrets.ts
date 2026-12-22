@@ -1,5 +1,26 @@
 const SECRET_COMMAND =
-  /(?:^|[\s|;&'"(`/])(?:printenv|env|sshpass)(?![\w./=-])|(?:^|[|;&'"]\s*)(?:export|set|declare)\s*(?:$|[|;&'"])|(?:^|[|;&'"]\s*)(?:export|declare|typeset)\s+-[a-z]*p\b|\.env\b|\/environ\b|(?:^|[\s|;&'"(`/])ps[ \t][^|;&\n]{0,64}?(?<=[ \t])[auxwfhlj]{0,8}e[auxwfhlj]{0,8}(?![\w./=-])|(?:^|[^a-z])(?:secrets?|credentials?|password|token|keychain|netrc|id_(?:rsa|dsa|ecdsa|ed25519)|private[_-]?key)(?:$|[^a-z])/i;
+  /(?:^|[\s|;&'"(`/])(?:printenv|env|sshpass)(?![\w./=-])|(?:^|[|;&'"]\s*)(?:export|set|declare)\s*(?:$|[|;&'"])|(?:^|[|;&'"]\s*)(?:export|declare|typeset)\s+-[a-z]*p\b|\.env\b|\/environ\b|(?:^|[^a-z])(?:secrets?|credentials?|password|token|keychain|netrc|id_(?:rsa|dsa|ecdsa|ed25519)|private[_-]?key)(?:$|[^a-z])/i;
+
+// `ps` prints every process's environment when an option group without a dash holds `e`: `ps e`, `ps axeo pid`,
+// `ps -o pid,comm e`. A group is a letters-only word that is not the value of the option before it. A word that only
+// looks like one (`ps axo exe`, `docker compose ps cache`) is a false hit, which skips one pruning.
+const PS = /(?:^|[\s|;&'"(`/])ps[ \t]+([^|;&\n]*)/g;
+// The letters procps reads as options without a dash, so a service name (`docker compose ps redis`) is not a group.
+const PS_GROUP = /^[acefghjklmnoprstuvwxALMNOSTUVXZ]+$/;
+const PS_TAKES_VALUE =
+  /^(?:-[A-Za-z]*[CGgOopqstUuk]|--(?:sort|format|pid|ppid|quick-pid|sid|tty|user|User|group|Group|cols|columns|lines|rows|width)|[A-Za-z]*[OoptUk])$/;
+
+function psShowsEnvironment(command: string): boolean {
+  for (const [, args] of command.matchAll(PS)) {
+    let isValue = false;
+    for (const word of args!.split(/[\s'"()`<>]+/)) {
+      if (!word) continue;
+      if (!isValue && word.includes('e') && PS_GROUP.test(word)) return true;
+      isValue = !isValue && PS_TAKES_VALUE.test(word);
+    }
+  }
+  return false;
+}
 
 const VALUE = String.raw`(?:[^\s'";,\`$]|\$(?!\()|,(?![A-Za-z_][\w.]{0,64}[(= \t])){1,4096}`;
 const NAME = 'token|secret|password|passwd|api[_-]?key|private[_-]?key|access[_-]?key|account[_-]?key|passphrase|mnemonic|seed[_-]?phrase|credentials?|(?:encryption|signing|jwt|master|hmac|session|auth)[_-]?key|(?<![a-z])pat(?![a-z])|[_-]pass(?![a-z])';
@@ -33,8 +54,9 @@ const SECRETS = [
   /()\beyJ[\w-]{10,256}\.[\w-]{10,}\.[\w-]{10,}/g,
   /(-----BEGIN [A-Z ]{0,32}PRIVATE KEY(?: BLOCK)?-----)(?:\r?\n[+-]? ?[A-Za-z0-9+/=]{12,}[ \t]*(?![^\r\n]))*/g,
   // A wallet key has no prefix: these also match every EVM transaction hash, bare SHA-256 and Solana signature, which only
-  // skips a pruning. A digest labelled `sha256:` is not a key, and fills Docker and lock-file output.
-  /()(?<!sha256[:=-])(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])/gi,
+  // skips a pruning. A digest labelled `sha256:` or `sha512:` is not a key, and fills Docker and lock-file output.
+  // 128 characters is a 64-byte keypair in hex.
+  /()(?<!sha(?:256|512)[:=-])(?<![0-9a-f])(?:[0-9a-f]{128}|[0-9a-f]{64})(?![0-9a-f])/gi,
   /()\b[1-9A-HJ-NP-Za-km-z]{87,88}\b/g,
   // The same key as a list of byte values (a Solana keypair file), 32 or more of them.
   new RegExp(String.raw`()(?<!\d)(?:${BYTE}\s{0,64},\s{0,64}){31,}${BYTE}(?!\d)`, 'g'),
@@ -64,5 +86,5 @@ export function hasSecret(text: string): boolean {
 }
 
 export function looksSecret(command: string, output: string): boolean {
-  return SECRET_COMMAND.test(command) || hasSecret(command) || hasSecret(output);
+  return SECRET_COMMAND.test(command) || psShowsEnvironment(command) || hasSecret(command) || hasSecret(output);
 }

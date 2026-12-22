@@ -4,7 +4,7 @@ import { goalFromMessages } from '../hooks/fast-jev-output.js';
 import { classifyInformation } from '../src/retention.js';
 import { hasSecret, looksSecret, redact } from '../src/secrets.js';
 
-// Made-up values for the shapes that carry no key name.
+// Values for the shapes that carry no key name: made up, except WORDS, which is a published BIP39 test vector.
 const HEX = 'ab12'.repeat(16);
 const BYTES = Array.from({ length: 64 }, (_, i) => (i * 37) % 256);
 const WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
@@ -22,6 +22,7 @@ const BARE: string[] = [
   JSON.stringify(BYTES.slice(0, 32)),
   HEX,
   `key ${HEX.toUpperCase()} end`,
+  `key ${HEX}${HEX} end`,
   `"log": "x\\n${HEX}\\n"`,
   DISCORD,
   'x_ghp_abcdefghijklmnop',
@@ -55,6 +56,11 @@ const FLAGGED: [string, string][] = [
   ['ps eww', 'ok'],
   ['ps auxe', 'ok'],
   ['ps -p 12 e', 'ok'],
+  ['ps axeo pid,command', 'ok'],
+  ['ps agxe', 'ok'],
+  ['ps axeT', 'ok'],
+  ['ps axek pid', 'ok'],
+  [`ps -o user:32,pid:10,ppid:10,pgid:10,pcpu:8,pmem:8,vsz:12,rss:12,tty:10,stat:6 e`, 'ok'],
   ['npm test', 'OPENAI_API_KEY=sk-abc123'],
   ['npm test', 'DB_PASSWORD=hunter2'],
   ['npm test', 'GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789'],
@@ -174,6 +180,7 @@ const CLEAN: [string, string][] = [
   ['make', JSON.stringify(BYTES.slice(0, 31))],
   ['make', `row ${Array.from({ length: 64 }, (_, i) => i + 300).join(', ')}`],
   ['make', `--hash=sha256:${HEX}`],
+  ['make', `sha512:${HEX}${HEX}`],
   ['make', `${HEX}ab`],
   ['make', '550e8400-e29b-41d4-a716-446655440000'],
   ['make', 'task-1234567890abcdefghijkl\\ntask-1234567890abcdefghijkl'],
@@ -182,6 +189,8 @@ const CLEAN: [string, string][] = [
   ['make', 'http://localhost:5173/@vite/client'],
   ['make', 'tests_passed: 12'],
   ['ps -ef', 'ok'],
+  ['ps -eo pid,comm', 'ok'],
+  ['ps -o pid,time -C node', 'ok'],
   ['ps aux', 'ok'],
   ['docker compose ps redis', 'ok'],
 ];
@@ -237,6 +246,12 @@ describe('hostile output', () => {
       expect(Date.now() - started).toBeLessThan(3_000);
     });
   }
+});
+
+test('a hostile command is checked in linear time', () => {
+  const started = Date.now();
+  for (const command of ['ps '.repeat(330_000), `ps ${'a'.repeat(990_000)}`, 'ps a '.repeat(200_000)]) looksSecret(command, '');
+  expect(Date.now() - started).toBeLessThan(3_000);
 });
 
 describe('user messages', () => {
