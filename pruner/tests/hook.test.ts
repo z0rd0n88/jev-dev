@@ -28,7 +28,7 @@ function world(
     return { value: { exitCode: 0, stdout: e.argv.includes('printenv') ? `${key}\n` : `${home}\n`, stderr: '' } };
   });
   on('env.get', () => ({ value: '/evil/home' }));
-  on('fs.stat', () => ({ value: { kind: 'directory', size: 0, mtimeMs: 0, isLink } }));
+  on('fs.stat', () => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink } }));
   on('fs.write', async (_$: unknown, e: { path: string }) => {
     writes.push(e.path);
     if (lateBy) await clock.advance(lateBy);

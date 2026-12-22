@@ -156,7 +156,7 @@ async function getApiKey($: Parameters<BashHook>[0], home: string): Promise<stri
 /** The private archive folder: install_user.py makes its parent 0700, outside every repo. */
 async function archiveDir($: Parameters<BashHook>[0], home: string): Promise<string | undefined> {
   const stat = await $.fs.stat(`${home}/${STATE_DIR}`).catch(() => undefined);
-  return stat?.kind === 'directory' && !stat.isLink ? `${home}/${STATE_DIR}/pruner` : undefined;
+  return stat?.kind === 'dir' && !stat.isLink ? `${home}/${STATE_DIR}/pruner` : undefined;
 }
 
 export const register: Register = (on: On, options: PluginOptions) => {
