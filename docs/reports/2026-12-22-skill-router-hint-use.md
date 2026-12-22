@@ -42,7 +42,7 @@ Untyped prompts get the same answer in every snapshot. Typed ones vary, so do no
 
 1. **Route typed text only, on every host.** Agent messages gave 1 followed hint in 129, a `finding-fixer` hint; that skill was hinted 21 times on them. No Codex prompt has been logged, so Codex follows the same rule until there is data.
 2. **Cutoff 20, down from 25.** The 25 cutoff dropped 7 followed hints of 90. Three of the 7 were 20 to 24 characters, and that band adds about 25 calls in two weeks. Eight hints is thin evidence, so check it again.
-3. **Skip slash commands.** They already name what to run. A prompt that opens with a path is still routed, except a one-part folder outside the usual top-level ones, such as `/data`.
+3. **Skip slash commands.** They already name what to run. A prompt that opens with a path is still routed, except a one-part path such as `/data` or `/Makefile`; the usual top-level folders and names with an extension are routed.
 4. **"Rank jobs." is fixed in its caller.** `vista_wyd.py` in vista-root sends it. It was 63% of spend ($0.41 of $0.66). Its ranking run now passes `--setting-sources project` ([vista-root#51](https://github.com/VistaMarkets/vista-root/pull/51), merged 2026-12-22), as its publish run already did: before that, none of 86 publish transcripts showed a prompt hook, and all 80 ranking ones did.
 
 ## Method
@@ -59,7 +59,7 @@ Checks made by hand: the log reproduces the issue's 86 hints in 309 short prompt
 
 - **Followed does not mean caused.** Before the router existed, 15 of 131 short prompts that said "merge" loaded `pr-merge-cleanup` with no hint. With the hint it was 5 of 20. Both counts leave out sessions that had already loaded it.
 - **Followed does not mean useful,** and ignored does not mean wrong. Nobody judged whether each hint fit its task.
-- **Some hints had no chance to be followed.** The window ends at the next prompt of any kind. No tool call came before it for 68 of 129 agent-message hints, all 33 "Rank jobs." hints and 15 of 115 task-notification hints, against 26 of 334 for typed prompts.
+- **Often no tool call followed at all.** That was so for 68 of 129 agent-message hints, all 33 "Rank jobs." hints and 15 of 115 task-notification hints, against 26 of 330 matched hints on typed text. Some of those agents replied in text only, and others were cut off by the next message, so the rates for untyped prompts mix hints that were passed over with hints there was no time to follow.
 - **"Typed" includes some scripted prompts.** 38 hints were for `big-next-job`, mostly unattended runs, and 1 was followed.
 - Raw text was found for 1,087 of 1,302 prompts. The rest were classed from the log's 500-character copy.
 - Skipped rows show how many prompts were skipped and how long they were, not which hint was lost. Trying a lower cutoff means routing those prompts again.
