@@ -53,38 +53,53 @@ def wanted_agy(jevdev):
     }
 
 
+def ours(h):
+    return isinstance(h, dict) and any(s in str(h.get("command", "")) for s in OWNED)
+
+
 def owned(g):
-    return any(
-        isinstance(h, dict) and any(s in str(h.get("command", "")) for s in OWNED)
-        for h in g.get("hooks", [])
-    )
+    return any(ours(h) for h in g.get("hooks", []))
 
 
 def merge_codex(data, wanted):
-    """data with every owned hook replaced by `wanted`; data itself when its owned groups already match."""
+    """data with every owned hook replaced by `wanted`; data itself when its owned groups already match.
+
+    Codex keys hook trust by position, and moving another tool's hook would lose its trust. So a hook with the same
+    event and matcher is replaced where it is, and any other owned group is reused or left empty, not dropped.
+    """
     hooks = data.setdefault("hooks", {})
     have = [(e, g) for e, groups in hooks.items() for g in groups if owned(g)]
     if sorted(map(json.dumps, have)) == sorted(map(json.dumps, wanted)):
         return data
+    matcher = lambda g: None if g.get("matcher") in ("", "*") else g.get("matcher")  # all three match everything
+    todo = {(event, matcher(g)): g for event, g in wanted}
+    vacated = []
     for event in list(hooks):
         kept = []
         for g in hooks[event]:
             if owned(g):
-                g = {
-                    **g,
-                    "hooks": [
-                        h
-                        for h in g["hooks"]
-                        if not any(s in str(h.get("command", "")) for s in OWNED)
-                    ],
-                }
-            if g.get("hooks"):
-                kept.append(g)
+                merged = []
+                for h in g["hooks"]:
+                    if not ours(h):
+                        merged.append(h)
+                    elif new := todo.pop((event, matcher(g)), None):
+                        merged += new["hooks"]
+                if not merged:
+                    if not wanted:
+                        continue
+                    vacated.append((event, len(kept)))
+                g = {**g, "hooks": merged}
+            kept.append(g)
         hooks[event] = kept
         if not kept:
             del hooks[event]
-    for event, g in wanted:
-        hooks.setdefault(event, []).append(g)
+    for (event, _), g in todo.items():
+        slot = next((v for v in vacated if v[0] == event), None)
+        if slot:
+            vacated.remove(slot)
+            hooks[event][slot[1]] = g
+        else:
+            hooks.setdefault(event, []).append(g)
     return data
 
 

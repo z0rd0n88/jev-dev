@@ -420,15 +420,20 @@ bash smoke.sh <claude|codex|agy> <bash|write|compact|ask|ask-skill|skill> [--rea
 
 ## Install check
 
-`python3 check_install.py` prints a feature × host table showing whether each feature is wired at project scope. It only reads configs; it never edits them or trusts a Codex hook. `--root PATH` and `--home PATH` override the repo and home directories; `--scope user` reads the user-scope files instead (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, the three user skill dirs) and first prints `jevdev checkout: <branch> @ <sha>`. The skill-router hook has no row. The `workflow router hook` row is `ok` when a `UserPromptSubmit` hook runs `workflow-router/hooks/jev_route.py` (from my-skills, not this repo's copy); `install_user.py` does not install it, and the row does not check the skill itself.
+`python3 check_install.py` prints a feature × host table showing whether each feature is wired at project scope. It never edits a config or trusts a Codex hook. For Codex it asks `codex app-server` whether each trusted hook still matches what was trusted (no model call); Codex may write its own cache files while it answers. `--root PATH` and `--home PATH` override the repo and home directories; `--scope user` reads the user-scope files instead (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, the three user skill dirs) and first prints `jevdev checkout: <branch> @ <sha>`. The `skill router hook` row is `ok` when a `UserPromptSubmit` hook in `~/.claude/settings.json` runs `skill_router.py`; its Codex and agy cells are not checked. The `workflow router hook` row is `ok` when a `UserPromptSubmit` hook runs `workflow-router/hooks/jev_route.py` (from my-skills, not this repo's copy); `install_user.py` does not install it, and the row does not check the skill itself.
 
 | Cell | Meaning |
 |---|---|
-| `ok` | wired (and, for Codex hooks, trusted) |
+| `ok` | wired, and every script the command names by an absolute, `~` or `$HOME` path without spaces exists (for Codex hooks, also trusted). If several hooks match, all of them must pass. Project-scope commands build their paths from a variable, so those are not checked |
 | `n/a (unavailable)` | the host has no such feature (agy compaction advisor, the pruner outside Claude) |
-| `n/a (user scope only)` | the pruner and the workflow router hook load from `~/.claude/settings.json` alone; read them with `--scope user` |
+| `n/a (not checked)` | the skill router hook outside Claude |
+| `n/a (user scope only)` | the pruner and the two router hooks load from `~/.claude/settings.json` alone; read them with `--scope user` |
 | `missing` | config absent, malformed, or lacking the entry; exit code 1 |
+| `script not found` | the entry is there, but a script its command runs does not exist, so the hook does nothing; exit code 1 |
 | `untrusted` | Codex has no `hooks.state` trust entry for the hook in `~/.codex/config.toml`; trust it in `codex` via `/hooks`. Alone it keeps exit code 0 |
+| `modified` | the hook changed after you trusted it, so Codex does not run it; trust it again in `/hooks`. Alone it keeps exit code 0 |
+| `disabled` | the hook is switched off in Codex, so it does not run; switch it on in `/hooks`. Alone it keeps exit code 0 |
+| `unverified` | a trust entry exists, but `codex` is not installed or did not answer, so nothing confirms it still matches. Alone it keeps exit code 0 |
 
 ```bash
 python3 tests/test_check_install.py
@@ -440,7 +445,7 @@ Runs the gates, advisor, and skills in every repo on this machine from the prima
 
 1. `python3 install_user.py` (idempotent; `--home` and `--jevdev` override the defaults, `--remove` deletes what it owns). It merges `~/.codex/hooks.json`, writes the `jevdev` hook in `~/.gemini/config/hooks.json`, links the two skills into `~/.agents/skills` and `~/.gemini/antigravity-cli/skills`, links `jev` and `jev-selfcheck` into `~/.local/bin`, creates `~/.local/state/jevdev`, and prints the Claude snippet. A real file or directory at a link path is refused (exit 2) and nothing changes, so move an existing `~/.local/bin/jev` copy aside first.
 2. Claude: open a ClaudeConfig PR with the printed snippet (`~/.claude/settings.json` hooks, the `CLAUDE_CODE_PLUGIN_DIRS` entry that loads `pruner/`, two `Edit` deny rules for `pruner/` and `with_jev_key.sh`, plus two `ln -s` lines for the Claude skill links). Merge and pull it while no Claude session runs; running sessions rewrite that file.
-3. Codex: open `codex` anywhere and trust the new hooks in `/hooks`.
+3. Codex: open `codex` anywhere and trust the new hooks in `/hooks`. A later run that changes a command replaces it in place, so only these hooks need trusting again. `--remove` deletes them, so hooks of other tools after them move and need trusting again too.
 4. After every merge here: `git -C ~/Projects/jev-dev pull` (the hooks run that checkout; keep it on `main`).
 5. Check: `python3 check_install.py --scope user` and `jev-selfcheck`. Live smoke: `bash smoke.sh <claude|agy> bash --user`.
 
