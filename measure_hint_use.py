@@ -199,6 +199,7 @@ def main() -> None:
             "kind": kind_of(text),
             "typed_chars": len(typed_text(text)),
             "raw_prompt_found": bool(raw),
+            "roster": str(row.get("roster_sha256"))[:12],
         }
         if skill := row.get("suggestion"):
             name = skill.removeprefix("agent:")
@@ -249,6 +250,7 @@ def main() -> None:
     )
     kinds = group(lambda x: x["kind"], out)
     table("Kind of prompt", dict(sorted(kinds.items(), key=lambda kv: -len(kv[1]))))
+    table("Roster and kind", dict(sorted(group(lambda x: f"{x['roster']}: {x['kind']}", out).items())))
     typed = [x for x in out if x["kind"].startswith("typed")]
     table(
         "Typed characters",

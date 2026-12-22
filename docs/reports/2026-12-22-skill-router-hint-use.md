@@ -1,10 +1,10 @@
 # How often the skill router hook's hints are followed
 
-**Date:** 2026-12-22. **Issue:** [jev-dev#92](https://github.com/z0rd0n88/jev-dev/issues/92). **Scope:** 1,302 logged prompts, 2026-12-01T03:26:03Z to 2026-12-14T07:23:40Z, when every prompt was still routed. Host Claude, router `category-nogate-v2`, roster mode `library`, roster hashes `748edd99b24d` (489 rows), `9c3e0f95ba41` (574) and `4dd42e2d2984` (237); 2 rows failed.
+**Date:** 2026-12-22. **Issue:** [jev-dev#92](https://github.com/z0rd0n88/jev-dev/issues/92). **Scope:** 1,302 logged prompts, 2026-12-01T03:26:03Z to 2026-12-14T07:23:40Z, when every prompt was still routed. Host Claude, router `category-nogate-v2`, roster mode `library`, roster hashes `748edd99b24d` (489 rows), `9c3e0f95ba41` (574) and `4dd42e2d2984` (237); 2 rows failed. The log does not record the model of the session that got the hint.
 
 ## Result
 
-Hints on text the user typed are followed about 8% of the time at any length. Hints on everything else are almost never followed.
+Hints on text the user typed were followed 25 times in 330. Hints on everything else were followed once in 299.
 
 | Kind of prompt | Prompts | Hints | Followed | Already loaded | Ignored | Unmatched | Followed, of matched |
 |---|---|---|---|---|---|---|---|
@@ -28,12 +28,22 @@ Hints on text the user typed are followed about 8% of the time at any length. Hi
 | 50 to 99 | 109 | 51 | 4 | 7.8% |
 | 100+ | 198 | 147 | 8 | 6.0% |
 
+The two tables above pool three roster snapshots, because single bands are too small to split. By snapshot, followed of matched hints:
+
+| Roster | Typed, 20+ | Typed, under 20 | Agent message | Task notification | Slash command | "Rank jobs." |
+|---|---|---|---|---|---|---|
+| `748edd99b24d` | 9 of 83 | 1 of 30 | 0 of 38 | 0 of 39 | no hints | no hints |
+| `9c3e0f95ba41` | 11 of 122 | 2 of 34 | 1 of 77 | 0 of 43 | 0 of 15 | no hints |
+| `4dd42e2d2984` | 1 of 43 | 1 of 18 | 0 of 14 | 0 of 33 | no hints | 0 of 33 |
+
+Untyped prompts get the same answer in every snapshot. Typed ones vary, so do not read the pooled 8% as a stable rate.
+
 ## Decisions (2026-12-22)
 
 1. **Route typed text only, on every host.** Agent messages gave 1 followed hint in 129, a `finding-fixer` hint; that skill was hinted 21 times on them. No Codex prompt has been logged, so Codex follows the same rule until there is data.
 2. **Cutoff 20, down from 25.** The 25 cutoff dropped 7 followed hints of 90. Three of the 7 were 20 to 24 characters, and that band adds about 25 calls in two weeks. Eight hints is thin evidence, so check it again.
 3. **Skip slash commands.** They already name what to run. A prompt that opens with a path is still routed.
-4. **"Rank jobs." is fixed in its caller.** `vista_wyd.py` in vista-root sends it. It was 63% of spend ($0.41 of $0.66). Its ranking run can pass `--setting-sources project`, as its publish run does, so user hooks do not load.
+4. **"Rank jobs." is fixed in its caller.** `vista_wyd.py` in vista-root sends it. It was 63% of spend ($0.41 of $0.66). Its ranking run can pass `--setting-sources project`, as its publish run does: none of 86 publish transcripts shows a prompt hook, and all 80 ranking ones do. That change is not made yet.
 
 ## Method
 
