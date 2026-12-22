@@ -16,6 +16,7 @@ sys.path.insert(0, str(SOURCE.parent))
 spec = importlib.util.spec_from_file_location("skill_router", SOURCE)
 router = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(router)
+import skill_router_agy as agy  # noqa: E402
 
 
 class MockJev(BaseHTTPRequestHandler):
@@ -106,13 +107,13 @@ def check_hook_log() -> None:
             router.entries_for = lambda host, mode: 1 / 0
             assert "failed open" in run_hook("Anything else worth checking here?")
             assert json.loads(log.read_text().splitlines()[1])["error"] == "ZeroDivisionError"
-            # Too short to route, or not typed by the user: no Jev call, no hint, and a `skipped` row
+            # Too short to route, a slash command, or not typed by the user: no Jev call, no hint, and a `skipped` row
             # without the prompt. A routable roster is back in place, so a prompt that slipped through
             # would reach MockJev.
             router.entries_for = lambda host, mode: ROSTER
             calls = len(MockJev.calls)
-            short = "Find why tests fail here"
-            assert len(short) == 24
+            short = "Find why tests fail"
+            assert len(short) == 19
             skipped = {
                 short: "short",
                 "<system-reminder>\nYou are in a worktree.\n</system-reminder>\nYes, merge": "short",
@@ -121,7 +122,9 @@ def check_hook_log() -> None:
                 '<cross-session-message from="local_1">Find why this test fails in utils.py</cross-session-message>': "not_typed",
                 "<system-reminder>\nA session you started finished.\n</system-reminder>\n<side-sessions-event>\nFind why this test fails in utils.py\n</side-sessions-event>": "not_typed",
                 "<system-reminder>\nA job ended.\n</system-reminder>\n<task-notification>\nFind why it failed\n</task-notification>": "not_typed",
-                "<!-- reply 1 -->\n> Find why this test fails in utils.py\n> and in main.py\n\nwhat were these changes": "short",
+                "<!-- reply 1 -->\n> Find why this test fails in utils.py\n> and in main.py\n\nwhat changed": "short",
+                "/idea": "slash",
+                "<system-reminder>\nYou are in a worktree.\n</system-reminder>\n/my-skills:idea Find why this test fails in utils.py": "slash",
                 "<!-- attach -->\n> Find why this test fails in utils.py": "short",
                 '<artifact-view-context artifact="a1">\nThe user is viewing page 3 of the report.\n</artifact-view-context>\nfix it': "short",
                 '<system-reminder source="app">\nYou are in a worktree.\n</system-reminder>\nYes, merge': "short",
@@ -132,10 +135,11 @@ def check_hook_log() -> None:
                 last = json.loads(log.read_text().splitlines()[-1])
                 assert last.get("skipped") == reason and "prompt" not in last, (prompt, last)
                 assert last["session_id"] == "s1" and last["hook_rule"] == router.HOOK_RULE, last
-                assert last["typed_chars"] < 25 or reason == "not_typed", last
+                assert last["typed_chars"] < 20 or reason != "short", last
             assert len(MockJev.calls) == calls
-            assert "superpowers:systematic-debugging" in run_hook(short + "!")  # 25 characters: routed
+            assert "superpowers:systematic-debugging" in run_hook(short + "!")  # 20 characters: routed
             assert len(MockJev.calls) > calls
+            assert "superpowers:systematic-debugging" in run_hook("/home/alex/utils.py fails; find why")  # a path, not a command
             # Jev and the log get only the typed text; a > line the user typed is theirs.
             calls, typed = len(MockJev.calls), "Find why this test fails:\n> AssertionError in utils.py"
             wrapped = f"<system-reminder>\nHOSTTEXT\n</system-reminder>\n<!-- reply 1 -->\n> HOSTTEXT\n\n{typed}"
@@ -151,6 +155,30 @@ def check_hook_log() -> None:
                 os.environ.pop("JEV_LOG_DIR", None)
             else:
                 os.environ["JEV_LOG_DIR"] = old_dir
+
+
+def check_agy_hook() -> None:
+    old, sent = (agy.suggest, agy.agy_roster), []
+    agy.suggest = lambda request, entries: sent.append(request) or {"suggestion": "debug-skill"}
+    agy.agy_roster = lambda: []
+    try:
+        for prompt, routed in {
+            "": False,
+            "go": False,
+            "<task-notification>\nFind why it failed\n</task-notification>": False,
+            "<system-reminder>\nHOSTTEXT\n</system-reminder>\nFind why this test fails": True,
+        }.items():
+            stdin, stdout = sys.stdin, sys.stdout
+            sys.stdin, sys.stdout = io.StringIO(json.dumps({"lastUserInput": prompt})), io.StringIO()
+            try:
+                agy.run_prompt_hook()
+                out = sys.stdout.getvalue()
+            finally:
+                sys.stdin, sys.stdout = stdin, stdout
+            assert ("debug-skill" in out) == routed and (routed or out.strip() == "{}"), (prompt, out)
+        assert sent == ["Find why this test fails"], sent
+    finally:
+        agy.suggest, agy.agy_roster = old
 
 
 def main():
@@ -223,6 +251,7 @@ def main():
         MockJev.fit = 0.9
 
         check_hook_log()
+        check_agy_hook()
         print(
             "PASS: category-v1 two-request path, runner-up category, user-invoked excluded, "
             "low-confidence and uncategorized fallback, gate abstention; nogate variant"

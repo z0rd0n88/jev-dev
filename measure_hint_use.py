@@ -21,7 +21,7 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from skill_router import CONFIG, HOOK_MIN_PROMPT_CHARS, HOOK_NOT_TYPED, typed_text
+from skill_router import CONFIG, HOOK_MIN_PROMPT_CHARS, HOOK_NOT_TYPED, HOOK_SLASH_COMMAND, typed_text
 
 CUTOVER = "2026-12-14T07:29:32Z"  # the main checkout pulled the skip rule (PR 91); the log is in UTC
 HINT = re.compile(
@@ -139,7 +139,7 @@ def kind_of(prompt: str) -> str:
             return tag[1:]
     if typed.startswith("Rank jobs."):
         return "scripted 'Rank jobs.'"
-    if typed.startswith("/"):
+    if HOOK_SLASH_COMMAND.match(typed):
         return "slash command"
     return (
         f"typed, under {HOOK_MIN_PROMPT_CHARS}"

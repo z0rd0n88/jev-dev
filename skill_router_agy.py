@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from skill_router import inspect_roster, skill_entry, suggest  # noqa: E402
+from skill_router import hook_skip_reason, inspect_roster, skill_entry, suggest, typed_text  # noqa: E402
 
 
 def agy_roster() -> list[dict]:
@@ -78,13 +78,14 @@ def run_prompt_hook() -> None:
             if isinstance(event, dict)
             else None
         )
-        if not isinstance(prompt, str) or not prompt.strip():
+        typed = typed_text(prompt) if isinstance(prompt, str) else ""
+        if hook_skip_reason(typed):
             print("{}")
             return
         if isinstance(event, dict) and _already_routed(event, prompt):
             print("{}")
             return
-        routing = suggest(prompt, agy_roster())
+        routing = suggest(typed, agy_roster())
         suggestion = routing.get("suggestion")
         if not suggestion:
             print("{}")

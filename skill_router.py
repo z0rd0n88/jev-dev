@@ -36,9 +36,12 @@ DESC_LIMIT = 240
 ROSTER_MODES = ("live", "library")
 AGENT_CWD = PROJECT_ROOT / ".local" / "agent-cwd"
 HOOK_LOG_PROMPT_CHARS = 500
-# The hook routes neither replies too short to name a task (workflow-router's jev_route.py uses
-# the same cutoff) nor prompts another agent, session or background task wrote.
-HOOK_MIN_PROMPT_CHARS = 25
+# The hook routes neither replies too short to name a task, nor slash commands (a path is not one), nor prompts
+# another agent, session or background task wrote. docs/reports/2026-12-22-skill-router-hint-use.md has the counts.
+# ponytail: length counts code points, so a full task in Chinese or Japanese can fall under the cutoff; count wide
+# characters double if such prompts appear.
+HOOK_MIN_PROMPT_CHARS = 20
+HOOK_SLASH_COMMAND = re.compile(r"/[\w:.-]+(?:\s|$)")
 HOOK_NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message", "<side-sessions-event")
 # Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
 HOOK_WRAPPER = re.compile(
@@ -1130,9 +1133,11 @@ def typed_text(prompt: str) -> str:
 
 
 def hook_skip_reason(typed: str) -> str | None:
-    """'not_typed', 'short', or None to route."""
+    """'not_typed', 'slash', 'short', or None to route."""
     if typed.startswith(HOOK_NOT_TYPED):
         return "not_typed"
+    if HOOK_SLASH_COMMAND.match(typed):
+        return "slash"
     return "short" if len(typed) < HOOK_MIN_PROMPT_CHARS else None
 
 
