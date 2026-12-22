@@ -80,7 +80,7 @@ def route(request: str, roster=ROSTER, **category) -> dict:
 
 def run_hook(prompt: str) -> str:
     stdin, stdout = sys.stdin, sys.stdout
-    sys.stdin, sys.stdout = io.StringIO(json.dumps({"prompt": prompt})), io.StringIO()
+    sys.stdin, sys.stdout = io.StringIO(json.dumps({"prompt": prompt, "session_id": "s1"})), io.StringIO()
     try:
         router.run_prompt_hook("claude", "category-nogate-v2", "library")
         return sys.stdout.getvalue()
@@ -119,14 +119,32 @@ def check_hook_log() -> None:
                 '  <agent-message from="a1">\n[Subagent hand-back] Find why this test fails in utils.py': "not_typed",
                 "<task-notification>\n<summary>Background job finished; find why it failed</summary>\n</task-notification>": "not_typed",
                 '<cross-session-message from="local_1">Find why this test fails in utils.py</cross-session-message>': "not_typed",
+                "<system-reminder>\nA session you started finished.\n</system-reminder>\n<side-sessions-event>\nFind why this test fails in utils.py\n</side-sessions-event>": "not_typed",
+                "<system-reminder>\nA job ended.\n</system-reminder>\n<task-notification>\nFind why it failed\n</task-notification>": "not_typed",
+                "<!-- reply 1 -->\n> Find why this test fails in utils.py\n> and in main.py\n\nwhat were these changes": "short",
+                "<!-- attach -->\n> Find why this test fails in utils.py": "short",
+                '<artifact-view-context artifact="a1">\nThe user is viewing page 3 of the report.\n</artifact-view-context>\nfix it': "short",
+                '<system-reminder source="app">\nYou are in a worktree.\n</system-reminder>\nYes, merge': "short",
+                '<in-app-browser-context source="x">\nThe open tab is a dashboard.\n</in-app-browser-context>\nok': "short",
             }
             for prompt, reason in skipped.items():
                 assert run_hook(prompt) == "", prompt
                 last = json.loads(log.read_text().splitlines()[-1])
                 assert last.get("skipped") == reason and "prompt" not in last, (prompt, last)
+                assert last["session_id"] == "s1" and last["hook_rule"] == router.HOOK_RULE, last
+                assert last["typed_chars"] < 25 or reason == "not_typed", last
             assert len(MockJev.calls) == calls
             assert "superpowers:systematic-debugging" in run_hook(short + "!")  # 25 characters: routed
             assert len(MockJev.calls) > calls
+            # Jev and the log get only the typed text; a > line the user typed is theirs.
+            calls, typed = len(MockJev.calls), "Find why this test fails:\n> AssertionError in utils.py"
+            wrapped = f"<system-reminder>\nHOSTTEXT\n</system-reminder>\n<!-- reply 1 -->\n> HOSTTEXT\n\n{typed}"
+            assert "superpowers:systematic-debugging" in run_hook(wrapped)
+            sent = json.dumps(MockJev.calls[calls:])
+            assert "HOSTTEXT" not in sent and json.dumps(typed)[1:-1] in sent, sent
+            last = json.loads(log.read_text().splitlines()[-1])
+            assert last["prompt"] == typed and last["typed_chars"] == len(typed), last
+            assert last["session_id"] == "s1" and last["hook_rule"] == router.HOOK_RULE, last
         finally:
             router.entries_for = old_entries
             if old_dir is None:
