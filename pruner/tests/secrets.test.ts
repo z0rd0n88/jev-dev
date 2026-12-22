@@ -66,6 +66,14 @@ const FLAGGED: [string, string][] = [
   ['ssh h "sh -c \\"ps eww\\""', 'ok'],
   ['ssh h "sh -c \\"ps axeo pid\\""', 'ok'],
   ['ps -u root axeT', 'ok'],
+  ['ps -p $(lsof -ti :8080 | head -1) eww', 'ok'],
+  ['ps -p `pgrep -f bot | head -1` eww', 'ok'],
+  ['ps -p 1 \\\neww', 'ok'],
+  ['ps 2>&1 eww', 'ok'],
+  ['ps ewwp1234', 'ok'],
+  ['ps eU1000', 'ok'],
+  ['ps axeopid,command', 'ok'],
+  ['echo $(ps e)', 'ok'],
   [`ps -o user:32,pid:10,ppid:10,pgid:10,pcpu:8,pmem:8,vsz:12,rss:12,tty:10,stat:6 e`, 'ok'],
   ['npm test', 'OPENAI_API_KEY=sk-abc123'],
   ['npm test', 'DB_PASSWORD=hunter2'],
@@ -198,6 +206,7 @@ const CLEAN: [string, string][] = [
   ['ps -eo pid,comm', 'ok'],
   ['ps -o pid,time -C node', 'ok'],
   ['ps aux', 'ok'],
+  ['ps aux | grep server', 'ok'],
   ['docker compose ps redis', 'ok'],
 ];
 
@@ -256,7 +265,7 @@ describe('hostile output', () => {
 
 test('a hostile command is checked in linear time', () => {
   const started = Date.now();
-  for (const command of ['ps '.repeat(330_000), `ps ${'a'.repeat(990_000)}`, 'ps a '.repeat(200_000)]) looksSecret(command, '');
+  for (const command of ['ps '.repeat(330_000), `ps ${'a'.repeat(990_000)}`, 'ps a '.repeat(200_000), `ps ${'e'.repeat(500_000)}1`, `ps ${'$('.repeat(300_000)}`]) looksSecret(command, '');
   expect(Date.now() - started).toBeLessThan(3_000);
 });
 
