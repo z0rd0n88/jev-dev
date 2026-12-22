@@ -41,11 +41,15 @@ HOOK_LOG_PROMPT_CHARS = 500
 # ponytail: length counts code points, so a full task in Chinese or Japanese can fall under the cutoff; count wide
 # characters double if such prompts appear.
 HOOK_MIN_PROMPT_CHARS = 20
-HOOK_SLASH_COMMAND = re.compile(r"/[\w:.-]+(?:\s|$)")
+# Top-level folders are listed, not looked up on disk: /run and /init are both folders and commands.
+HOOK_SLASH_COMMAND = re.compile(
+    r"/(?!(?:bin|boot|dev|etc|home|lib|media|mnt|opt|proc|root|sbin|srv|sys|tmp|usr|var)\s)[\w:.-]+(?:\s|$)"
+)
 HOOK_NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message", "<side-sessions-event")
 # Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
+# Both start a line; a tag the user mentions mid-line stays.
 HOOK_WRAPPER = re.compile(
-    r"<(system-reminder|artifact-view-context|in-app-browser-context)\b[^>]*>.*?</\1>"
+    r"^<(system-reminder|artifact-view-context|in-app-browser-context)\b[^>]*>.*?</\1>"
     r"|^<!-- (?:reply(?: \d+)?|attach) -->\n(?:>[^\n]*(?:\n|\Z))*",
     re.S | re.M,
 )

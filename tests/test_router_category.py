@@ -139,7 +139,8 @@ def check_hook_log() -> None:
             assert len(MockJev.calls) == calls
             assert "superpowers:systematic-debugging" in run_hook(short + "!")  # 20 characters: routed
             assert len(MockJev.calls) > calls
-            assert "superpowers:systematic-debugging" in run_hook("/home/alex/utils.py fails; find why")  # a path, not a command
+            for path in ("/home/alex/utils.py fails; find why", "/tmp is full, find why"):  # a path, not a command
+                assert "superpowers:systematic-debugging" in run_hook(path), path
             # Jev and the log get only the typed text; a > line the user typed is theirs.
             calls, typed = len(MockJev.calls), "Find why this test fails:\n> AssertionError in utils.py"
             wrapped = f"<system-reminder>\nHOSTTEXT\n</system-reminder>\n<!-- reply 1 -->\n> HOSTTEXT\n\n{typed}"
@@ -149,6 +150,11 @@ def check_hook_log() -> None:
             last = json.loads(log.read_text().splitlines()[-1])
             assert last["prompt"] == typed and last["typed_chars"] == len(typed), last
             assert last["session_id"] == "s1" and last["hook_rule"] == router.HOOK_RULE, last
+            # A tag the user mentions mid-line is theirs, even with a real block after it.
+            typed = "Find why <system-reminder> is kept but </system-reminder> is not"
+            for prompt in (typed, f"{typed}\n<system-reminder>\nHOSTTEXT\n</system-reminder>"):
+                run_hook(prompt)
+                assert json.loads(log.read_text().splitlines()[-1]).get("prompt") == typed, prompt
         finally:
             router.entries_for = old_entries
             if old_dir is None:
