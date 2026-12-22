@@ -64,14 +64,16 @@ def owned(g):
 def merge_codex(data, wanted):
     """data with every owned hook replaced by `wanted`; data itself when its owned groups already match.
 
-    Codex keys hook trust by position, so a hook with the same event and matcher is replaced where it is:
-    moving another tool's hook would lose its trust.
+    Codex keys hook trust by position, and moving another tool's hook would lose its trust. So a hook with the same
+    event and matcher is replaced where it is, and any other owned group is reused or left empty, not dropped.
     """
     hooks = data.setdefault("hooks", {})
     have = [(e, g) for e, groups in hooks.items() for g in groups if owned(g)]
     if sorted(map(json.dumps, have)) == sorted(map(json.dumps, wanted)):
         return data
-    todo = {(event, g.get("matcher")): g for event, g in wanted}
+    matcher = lambda g: None if g.get("matcher") in ("", "*") else g.get("matcher")  # all three match everything
+    todo = {(event, matcher(g)): g for event, g in wanted}
+    vacated = []
     for event in list(hooks):
         kept = []
         for g in hooks[event]:
@@ -80,17 +82,24 @@ def merge_codex(data, wanted):
                 for h in g["hooks"]:
                     if not ours(h):
                         merged.append(h)
-                    elif new := todo.pop((event, g.get("matcher")), None):
+                    elif new := todo.pop((event, matcher(g)), None):
                         merged += new["hooks"]
                 if not merged:
-                    continue
+                    if not wanted:
+                        continue
+                    vacated.append((event, len(kept)))
                 g = {**g, "hooks": merged}
             kept.append(g)
         hooks[event] = kept
         if not kept:
             del hooks[event]
     for (event, _), g in todo.items():
-        hooks.setdefault(event, []).append(g)
+        slot = next((v for v in vacated if v[0] == event), None)
+        if slot:
+            vacated.remove(slot)
+            hooks[event][slot[1]] = g
+        else:
+            hooks.setdefault(event, []).append(g)
     return data
 
 

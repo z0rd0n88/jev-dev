@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -30,6 +31,7 @@ FEATURES = [
 ]
 CLAUDE_WRITE = ["Write", "Edit", "NotebookEdit"]
 AGY_WRITE = ["write_to_file", "replace_file_content", "multi_replace_file_content"]
+CODEX_SECONDS = 20
 
 
 def load(path, parser):
@@ -85,21 +87,18 @@ def skill_cells(dirs, name, linked):
     return {h: cell(dirs[h]) for h in HOSTS}
 
 
-def runnable(found, home):
-    """The entries whose scripts all exist. Reads absolute, `~` and `$HOME` paths; one under another variable
-    (`$r`, `${CLAUDE_PROJECT_DIR}`) is not checked."""
-
-    def scripts(command):
-        paths = re.findall(r"(?<!\S)(?:~|\$HOME)?/[^\s;]+\.(?:py|sh)(?=[\s;]|$)", command)
-        return [Path(re.sub(r"^(~|\$HOME)(?=/)", str(home), p)) for p in paths]
-
-    return [e for e in found if all(p.is_file() for p in scripts(e[3]))]
-
-
 def hook_cell(found, home):
+    """`ok` only when every script of every matching hook exists. Reads absolute, `~` and `$HOME` paths; one with a
+    space in it or under another variable (`$r`, `${CLAUDE_PROJECT_DIR}`) is not checked."""
     if not found:
         return "missing"
-    return "ok" if runnable(found, home) else "script not found"
+    paths = [
+        p
+        for e in found
+        for p in re.findall(r"(?<![^\s(])(?:~|\$HOME|\$\{HOME\})?/[^\s;|&()<>]+\.(?:py|sh)(?=[\s;|&()<>]|$)", e[3])
+    ]
+    scripts = [Path(re.sub(r"^(~|\$HOME|\$\{HOME\})(?=/)", lambda _: str(home), p)) for p in paths]
+    return "ok" if all(p.is_file() for p in scripts) else "script not found"
 
 
 def codex_trust(home, cwd):
@@ -118,8 +117,11 @@ def codex_trust(home, cwd):
             stderr=subprocess.DEVNULL,
             text=True,
             env={**os.environ, "CODEX_HOME": str(home / ".codex")},
+            start_new_session=True,
         ) as p:
-            timer = threading.Timer(20, p.kill)
+            # The whole group: `codex` may be a wrapper, and its child would keep stdout open.
+            stop = lambda: os.killpg(p.pid, signal.SIGKILL)
+            timer = threading.Timer(CODEX_SECONDS, stop)
             timer.start()
             try:
                 # stdin stays open until the reply arrives: the server drops pending requests at EOF.
@@ -128,7 +130,7 @@ def codex_trust(home, cwd):
                 reply = next(r for r in map(json.loads, p.stdout) if r.get("id") == 2)
             finally:
                 timer.cancel()
-                p.kill()
+                stop()
         return {
             h["key"]: h["trustStatus"] if h["enabled"] else "disabled"
             for e in reply["result"]["data"]
@@ -139,17 +141,20 @@ def codex_trust(home, cwd):
 
 
 def codex_cell(found, home, state, trust, config, event):
+    """`ok` only when Codex will run every matching hook; otherwise the first problem."""
     cell = hook_cell(found, home)
     if cell != "ok":
         return cell
-    i, j = runnable(found, home)[0][:2]
-    key = f"{config}:{event}:{i}:{j}"
-    if key not in state:
-        return "untrusted"
-    if trust is None:
-        return "unverified"
-    status = trust.get(key, "untrusted")
-    return "ok" if status == "trusted" else status
+    for i, j, *_ in found:
+        key = f"{config}:{event}:{i}:{j}"
+        if key not in state:
+            return "untrusted"
+        if trust is None:
+            return "unverified"
+        status = trust.get(key, "untrusted")
+        if status != "trusted":
+            return status
+    return "ok"
 
 
 def cli_cell(root):

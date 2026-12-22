@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(ROOT))
@@ -332,6 +333,39 @@ def check_script_not_found():
         assert r.returncode == 1 and "| script not found |" in r.stdout, (r.stdout, r.stderr)
 
 
+def check_every_match_counts():
+    """One live hook must not hide a second one that is dead, or that Codex will not run."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, snippet = user_home(tmp, trusted=True)
+        apply_claude_snippet(home, snippet)
+        for rel in (".claude/settings.json", ".codex/hooks.json"):
+            path = home / rel
+            data = json.loads(path.read_text())
+            live = data["hooks"]["PreToolUse"][0]
+            data["hooks"]["PreToolUse"].append(json.loads(json.dumps(live).replace(str(JEVDEV), f"{tmp}/gone")))
+            path.write_text(json.dumps(data))
+        gate = lambda: check_install.check(JEVDEV, home, "user")["bash gate"]
+        assert gate()["claude"] == gate()["codex"] == "script not found", gate()
+        path = home / ".codex/hooks.json"
+        path.write_text(path.read_text().replace(f"{tmp}/gone", str(JEVDEV)))
+        cfg = home / ".codex/config.toml"
+        cfg.write_text(cfg.read_text() + f'\n[hooks.state."{path}:pre_tool_use:2:0"]\ntrusted_hash = "sha256:old"\n')
+        assert gate()["codex"] == "modified", gate()
+
+
+def check_script_paths():
+    """Which script paths in a command are found, whatever shell syntax follows them."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        (home / "live.py").touch()
+        cell = lambda command: check_install.hook_cell([(0, 0, "", command)], home)
+        shapes = ("python3 {}", "python3 {}||true", "python3 {}&", "python3 {}>/dev/null", "(python3 {})", "echo $({})")
+        for shape in shapes:
+            for base in (tmp, "~", "$HOME", "${HOME}"):
+                assert cell(shape.format(f"{base}/live.py")) == "ok", (shape, base)
+                assert cell(shape.format(f"{base}/gone.py")) == "script not found", (shape, base)
+
+
 def check_codex_modified():
     """2026-12-21: a changed hook keeps its trust key, but Codex marks it modified and does not run it."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -376,6 +410,13 @@ def check_codex_cannot_be_asked():
                     (bad / "codex").chmod(0o755)
                 cell = check_install.check(JEVDEV, home, "user")["bash gate"]["codex"]
                 assert cell == "unverified", (stub, cell)
+            # A wrapper script whose child keeps stdout open must not outlive the time limit.
+            (bad / "codex").write_text("#!/bin/sh\n/bin/sleep 20\necho done\n")
+            limit, check_install.CODEX_SECONDS = check_install.CODEX_SECONDS, 0.5
+            start = time.monotonic()
+            cell = check_install.check(JEVDEV, home, "user")["bash gate"]["codex"]
+            assert cell == "unverified" and time.monotonic() - start < 10, cell
+            check_install.CODEX_SECONDS = limit
         finally:
             os.environ["PATH"] = path
 

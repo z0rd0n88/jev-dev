@@ -175,6 +175,33 @@ def check_update_keeps_other_hooks_in_place():
         assert "nothing to change" in run(home).stdout
 
 
+def check_changed_groups_keep_other_hooks_in_place():
+    """Another tool's group keeps its position when ours had another matcher, was merged, or was there twice."""
+    other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo other"}]}
+    old = {"type": "command", "command": "python3 /old/scope_sentinel.py hook codex"}
+    advisor = {"type": "command", "command": "python3 /old/compact_advisor.py hook codex"}
+    cases = {
+        "matcher": ("PreToolUse", [{"matcher": "^Bash$", "hooks": [old]}, {"matcher": "apply_patch", "hooks": [old]}]),
+        "merged": ("PreToolUse", [{"matcher": "Bash|apply_patch", "hooks": [old]}]),
+        "twice": ("PreToolUse", [{"matcher": "Bash", "hooks": [old]}] * 2 + [{"matcher": "apply_patch", "hooks": [old]}]),
+        "star": ("Stop", [{"matcher": "*", "hooks": [advisor]}]),
+        "blank": ("Stop", [{"matcher": "", "hooks": [advisor]}]),
+    }
+    for name, (event, groups) in cases.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            home = make_home(tmp)
+            path = home / ".codex/hooks.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"hooks": {event: [*groups, other]}}))
+            assert run(home).returncode == 0
+            text = path.read_text()
+            hooks = json.loads(text)["hooks"]
+            assert hooks[event][len(groups)] == other, (name, hooks[event])
+            assert "/old/" not in text and text.count("scope_sentinel.py") == 2, (name, text)
+            assert text.count("compact_advisor.py") == 1, (name, text)
+            assert "nothing to change" in run(home).stdout, name
+
+
 def check_refuses_real_directory():
     """AC-8.3 negative: a real skill directory is never replaced; exit 2, JSON error, nothing changed."""
     with tempfile.TemporaryDirectory() as tmp:
