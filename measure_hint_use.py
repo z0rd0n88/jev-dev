@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -155,7 +156,8 @@ def main() -> None:
     parser.add_argument(
         "--log",
         type=Path,
-        default=Path.home() / ".local/state/jevdev/skill-router.jsonl",
+        default=Path(os.environ.get("JEV_LOG_DIR") or Path.home() / ".local/state/jevdev") / "skill-router.jsonl",
+        help="default: skill-router.jsonl in $JEV_LOG_DIR, else in ~/.local/state/jevdev",
     )
     parser.add_argument("--transcripts", type=Path, default=CONFIG / "projects")
     parser.add_argument("--since", default="")
@@ -169,6 +171,8 @@ def main() -> None:
         json.loads(line) for line in args.log.read_text().splitlines() if line.strip()
     ]
     rows = [r for r in rows if args.since <= r["ts"] < args.until and r.get("prompt")]
+    if not rows:
+        raise SystemExit(f"no routed prompts in {args.log} in that window")
     start = seconds(rows[0]["ts"])
     paths = [
         p
@@ -181,7 +185,9 @@ def main() -> None:
     for path, events in sessions.items():
         for i, event in enumerate(events):
             if event[1] == "prompt":
-                prompts[head(event[2])].append((event[0], event[2]))
+                # Rows without hook_rule logged the raw prompt, later ones only the typed text.
+                for key in {head(event[2]), head(typed_text(event[2]))}:
+                    prompts[key].append((event[0], event[2]))
             elif event[1] == "hint":
                 hints[event[2]].append((event[0], path, i))
 

@@ -1,6 +1,7 @@
 """measure_hint_use.py against a made-up log and transcripts."""
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -59,12 +60,19 @@ SESSIONS = {
         prompt(200, "next"),
         tool(201, "Skill", skill="debug-it"),
     ],
+    # The hook logs only the typed text, so the transcript's wrapped prompt must still match its row.
+    "wrapped": [
+        prompt(240, f"<system-reminder>\nIn a worktree.\n</system-reminder>\n{ASK} again"),
+        hint(241),
+        tool(242, "Read", file_path=FILE),
+    ],
 }
 LOG = [
     (2, ASK),
     (62, "ok"),
     (122, ASK),
     (182, ASK),
+    (242, f"{ASK} again"),
     (300, "<agent-message>\nFind why this test fails"),
 ]
 
@@ -101,6 +109,7 @@ def main() -> None:
             "already",
             "followed",
             "ignored",
+            "followed",
             "unmatched",
         ], out
         assert [x["kind"] for x in out] == [
@@ -108,9 +117,20 @@ def main() -> None:
             "typed, under 20",
             "typed, 20+",
             "typed, 20+",
+            "typed, 20+",
             "agent-message",
         ], out
+        assert [x["raw_prompt_found"] for x in out] == [True] * 5 + [False], out
         assert ASK not in done.stdout + (root / "out.jsonl").read_text()
+        # Without --log it reads the log the hook writes to, and an empty window is a message, not a traceback.
+        (root / "log.jsonl").rename(root / "skill-router.jsonl")
+        command = [sys.executable, str(SOURCE), "--transcripts", str(root / "projects")]
+        env = {**os.environ, "JEV_LOG_DIR": str(root), "HOME": str(root / "home")}
+        done = subprocess.run(command, capture_output=True, text=True, env=env)
+        assert done.returncode == 0 and "rows 2026-12-02T00:00:02Z" in done.stdout, done.stderr
+        done = subprocess.run([*command, "--since", "2026-12-13"], capture_output=True, text=True, env=env)
+        assert done.returncode == 1 and "no routed prompts" in done.stderr, done.stderr
+        assert "Traceback" not in done.stderr, done.stderr
     print("PASS: hint use labels")
 
 

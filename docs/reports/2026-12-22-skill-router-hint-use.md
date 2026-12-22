@@ -43,7 +43,7 @@ Untyped prompts get the same answer in every snapshot. Typed ones vary, so do no
 1. **Route typed text only, on every host.** Agent messages gave 1 followed hint in 129, a `finding-fixer` hint; that skill was hinted 21 times on them. No Codex prompt has been logged, so Codex follows the same rule until there is data.
 2. **Cutoff 20, down from 25.** The 25 cutoff dropped 7 followed hints of 90. Three of the 7 were 20 to 24 characters, and that band adds about 25 calls in two weeks. Eight hints is thin evidence, so check it again.
 3. **Skip slash commands.** They already name what to run. A prompt that opens with a path is still routed.
-4. **"Rank jobs." is fixed in its caller.** `vista_wyd.py` in vista-root sends it. It was 63% of spend ($0.41 of $0.66). Its ranking run can pass `--setting-sources project`, as its publish run does: none of 86 publish transcripts shows a prompt hook, and all 80 ranking ones do. That change is not made yet.
+4. **"Rank jobs." is fixed in its caller.** `vista_wyd.py` in vista-root sends it. It was 63% of spend ($0.41 of $0.66). Its ranking run now passes `--setting-sources project` ([vista-root#51](https://github.com/VistaMarkets/vista-root/pull/51), merged 2026-12-22), as its publish run already did: before that, none of 86 publish transcripts showed a prompt hook, and all 80 ranking ones did.
 
 ## Method
 
