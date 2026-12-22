@@ -13,7 +13,8 @@ Runtime copy of [`tamaratran/jev-pruner`](https://github.com/tamaratran/jev-prun
 | Hardcoded the OpenRouter URL and `jev-latest`; removed the `baseUrl`, `apiKey`, and `model` options | `src/jev.ts`, `.claude-plugin/plugin.json` | HIGH-4 |
 | Key comes from `with_jev_key.sh` in an empty environment with `HOME` from the passwd file, and must start with `sk-or-` | `hooks/fast-jev-output.ts` | HIGH-4, H-1 |
 | A secret in the command or output skips scoring and archiving | `hooks/fast-jev-output.ts` | HIGH-1 |
-| Detector uses `scope_sentinel.py`'s patterns, plus a bare PEM header, a token as a URL's user name, wallet keys, more key names and token prefixes, and a quoted flag value | `src/secrets.ts` | HIGH-2, S-1 |
+| Detector uses `redaction.py`'s patterns, plus a bare PEM header, a token as a URL's user name, wallet keys, more key names and token prefixes, and a quoted flag value | `src/secrets.ts` | HIGH-2, S-1 |
+| Closed the misses this file used to list: seed phrases, byte-array and bare 64-hex keys, Discord tokens, tuple, `=>`, XML, `%3D` and space-separated values, `AUTH=`, `/proc/*/environ` and `ps e`; also tokens right after an escaped `\n`, and the shapes `redaction.py` had gained since the copy | `src/secrets.ts`, `hooks/fast-jev-output.ts` | secret filter 2026-12-22 |
 | Removed conversation history; leading injected tag blocks are stripped, a message with a secret in its first 4,000 characters is dropped, and the rest are clipped to 500 | `src/output.ts`, `hooks/fast-jev-output.ts` | HIGH-3 |
 | Replaced `\s*` after `^` with `[ \t]*`; rewrote the four quadratic retention patterns; added a 1,000,000-character cap and a 60 s scoring budget | `src/retention.ts`, `hooks/fast-jev-output.ts` | MEDIUM-1, M-1 |
 | Protected `fatal:`, `command not found`, `No such file or directory`, and `denied`, `refused` or `timed out` at a line's end | `src/retention.ts` | M-4 |
@@ -31,4 +32,12 @@ Runtime copy of [`tamaratran/jev-pruner`](https://github.com/tamaratran/jev-prun
 
 ## What the detector misses
 
-`src/secrets.ts` is a denylist, so an unlisted shape is sent. Known misses: a bare mnemonic, a 32-byte base58 key (same shape as a public key), a Solana key as a JSON byte array, 64 hex characters without `0x`, a Discord bot token with no key name, `('API_KEY', 'x')`, `"token" => "x"`, a bare `AUTH=`, a space-separated `token abc`, `<token>x</token>`, `token%3Dx`, and commands such as `compgen -e`, `cat /proc/self/environ`, `ps eww`, `aws configure list`, and `gh auth status`. A `0x` + 64 hex value or an 87-88 character base58 value always skips pruning, including transaction hashes and signatures.
+`src/secrets.ts` is a denylist, so an unlisted shape is sent. Known misses:
+
+- A 32-byte base58 key. It has the same shape as every Solana address, so catching it would skip any output that names one.
+- A space-separated value under 16 characters or with no digit (`password hunter2`), which reads like prose.
+- A seed phrase in capitals, or split by bullets or table bars.
+- 128 hex characters (the shape of a SHA-512 digest), and a key wrapped across lines without a PEM header.
+- Any value whose name and shape both look ordinary (`FOO=hunter2`).
+
+These always skip pruning though they are usually harmless: 64 hex characters not labelled `sha256:` and 87-88 base58 characters (transaction hashes, bare digests, signatures), 32 or more comma-separated byte values, and 12 or more lowercase words of 3 to 8 letters in a row that are not common English. `compgen -e`, `aws configure list` and `gh auth status` are allowed: they print names or masked values.

@@ -3,7 +3,8 @@ import { describe, expect, mock, test } from 'claude-code/testing';
 import { goalFromMessages, persistedBudget } from '../hooks/fast-jev-output.js';
 
 const KEY = 'sk-or-v1-testkey';
-const noisy = Array.from({ length: 200 }, (_, i) => `${'cache '.repeat(55)}compiled module ${i} successfully`).join('\n');
+// `cache_hit`, not `cache`: twelve plain lowercase words in a row read as a seed phrase.
+const noisy = Array.from({ length: 200 }, (_, i) => `${'cache_hit '.repeat(33)}compiled module ${i} successfully`).join('\n');
 
 type Call = { url: string; init: { headers?: Record<string, string>; body?: string } };
 
