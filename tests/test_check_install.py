@@ -37,7 +37,11 @@ for line in sys.stdin:
         with open(os.environ["CODEX_HOME"] + "/config.toml", "rb") as f:
             state = tomllib.load(f)["hooks"]["state"]
         hooks = [
-            {{"key": k, "trustStatus": "trusted" if v["trusted_hash"] == "sha256:abc" else "modified"}}
+            {{
+                "key": k,
+                "trustStatus": "trusted" if v["trusted_hash"] == "sha256:abc" else "modified",
+                "enabled": v.get("enabled", True),
+            }}
             for k, v in state.items()
         ]
         print(json.dumps({{"method": "configWarning", "params": {{}}}}))
@@ -344,6 +348,17 @@ def check_codex_modified():
         assert codex() == want, codex()
         r = run_user(home)
         assert r.returncode == 0, (r.stdout, r.stderr)  # like untrusted: only the user can trust it
+
+
+def check_codex_disabled():
+    """A trusted hook the user switched off in Codex does not run, so it must not read ok."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, _ = user_home(tmp, trusted=True)
+        cfg = home / ".codex/config.toml"
+        cfg.write_text(cfg.read_text().replace('"sha256:abc"\n', '"sha256:abc"\nenabled = false\n', 1))
+        table = check_install.check(JEVDEV, home, "user")
+        assert table["bash gate"]["codex"] == "disabled", table["bash gate"]
+        assert table["write gate"]["codex"] == "ok", table["write gate"]
 
 
 def check_codex_cannot_be_asked():

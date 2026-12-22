@@ -2,8 +2,8 @@
 """Report whether each Jev feature is wired in each host (Claude, Codex, agy) at project or user scope.
 
 Read-only: never edits a config and never trusts a Codex hook on the user's behalf.
-Exit 1 when any cell is `missing` or `script not found`; the Codex trust cells (`untrusted`, `modified`,
-`unverified`) alone keep exit 0.
+Exit 1 when any cell is `missing` or `script not found`; the Codex-only cells (`untrusted`, `modified`,
+`disabled`, `unverified`) alone keep exit 0.
 """
 
 import argparse
@@ -103,7 +103,8 @@ def hook_cell(found, home):
 
 
 def codex_trust(home, cwd):
-    """Hook key -> Codex's own trustStatus, which compares the hook's hash; None when codex cannot be asked."""
+    """Hook key -> Codex's own trustStatus, which compares the hook's hash, or `disabled` when the user switched
+    the hook off; None when codex cannot be asked."""
     messages = [
         {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "check_install", "version": "0"}}},
         {"method": "initialized"},
@@ -128,7 +129,11 @@ def codex_trust(home, cwd):
             finally:
                 timer.cancel()
                 p.kill()
-        return {h["key"]: h["trustStatus"] for e in reply["result"]["data"] for h in e["hooks"]}
+        return {
+            h["key"]: h["trustStatus"] if h["enabled"] else "disabled"
+            for e in reply["result"]["data"]
+            for h in e["hooks"]
+        }
     except Exception:
         return None
 

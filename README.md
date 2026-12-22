@@ -433,6 +433,7 @@ bash smoke.sh <claude|codex|agy> <bash|write|compact|ask|ask-skill|skill> [--rea
 | `script not found` | the entry is there, but a script its command runs does not exist, so the hook does nothing; exit code 1 |
 | `untrusted` | Codex has no `hooks.state` trust entry for the hook in `~/.codex/config.toml`; trust it in `codex` via `/hooks`. Alone it keeps exit code 0 |
 | `modified` | the hook changed after you trusted it, so Codex does not run it; trust it again in `/hooks`. Alone it keeps exit code 0 |
+| `disabled` | the hook is switched off in Codex, so it does not run; switch it on in `/hooks`. Alone it keeps exit code 0 |
 | `unverified` | a trust entry exists, but `codex` is not installed or did not answer, so nothing confirms it still matches. Alone it keeps exit code 0 |
 
 ```bash
