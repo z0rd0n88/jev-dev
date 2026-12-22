@@ -2,7 +2,8 @@
 """Report whether each Jev feature is wired in each host (Claude, Codex, agy) at project or user scope.
 
 Read-only: never edits a config and never trusts a Codex hook on the user's behalf.
-Exit 1 when any cell is `missing`; `untrusted` alone keeps exit 0.
+Exit 1 when any cell is `missing` or `script not found`; the Codex trust cells (`untrusted`, `modified`,
+`unverified`) alone keep exit 0.
 """
 
 import argparse
@@ -12,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import tomllib
 
 HOSTS = ["claude", "codex", "agy"]
@@ -24,6 +26,7 @@ FEATURES = [
     "ask_jev_files CLI",
     "bash output pruner",
     "workflow router hook",
+    "skill router hook",
 ]
 CLAUDE_WRITE = ["Write", "Edit", "NotebookEdit"]
 AGY_WRITE = ["write_to_file", "replace_file_content", "multi_replace_file_content"]
@@ -82,15 +85,66 @@ def skill_cells(dirs, name, linked):
     return {h: cell(dirs[h]) for h in HOSTS}
 
 
-def trusted(state, config, event, i, j):
-    return f"{config}:{event}:{i}:{j}" in state
+def runnable(found, home):
+    """The entries whose scripts all exist. Reads absolute, `~` and `$HOME` paths; one under another variable
+    (`$r`, `${CLAUDE_PROJECT_DIR}`) is not checked."""
+
+    def scripts(command):
+        paths = re.findall(r"(?<!\S)(?:~|\$HOME)?/[^\s;]+\.(?:py|sh)(?=[\s;]|$)", command)
+        return [Path(re.sub(r"^(~|\$HOME)(?=/)", str(home), p)) for p in paths]
+
+    return [e for e in found if all(p.is_file() for p in scripts(e[3]))]
 
 
-def codex_cell(found, state, config, event):
+def hook_cell(found, home):
     if not found:
         return "missing"
-    i, j = found[0][:2]
-    return "ok" if trusted(state, config, event, i, j) else "untrusted"
+    return "ok" if runnable(found, home) else "script not found"
+
+
+def codex_trust(home, cwd):
+    """Hook key -> Codex's own trustStatus, which compares the hook's hash; None when codex cannot be asked."""
+    messages = [
+        {"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "check_install", "version": "0"}}},
+        {"method": "initialized"},
+        {"id": 2, "method": "hooks/list", "params": {"cwds": [str(cwd)]}},
+    ]
+    try:
+        with subprocess.Popen(
+            ["codex", "app-server"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            env={**os.environ, "CODEX_HOME": str(home / ".codex")},
+        ) as p:
+            timer = threading.Timer(20, p.kill)
+            timer.start()
+            try:
+                # stdin stays open until the reply arrives: the server drops pending requests at EOF.
+                p.stdin.write("".join(json.dumps(m) + "\n" for m in messages))
+                p.stdin.flush()
+                reply = next(r for r in map(json.loads, p.stdout) if r.get("id") == 2)
+            finally:
+                timer.cancel()
+                p.kill()
+        return {h["key"]: h["trustStatus"] for e in reply["result"]["data"] for h in e["hooks"]}
+    except Exception:
+        return None
+
+
+def codex_cell(found, home, state, trust, config, event):
+    cell = hook_cell(found, home)
+    if cell != "ok":
+        return cell
+    i, j = runnable(found, home)[0][:2]
+    key = f"{config}:{event}:{i}:{j}"
+    if key not in state:
+        return "untrusted"
+    if trust is None:
+        return "unverified"
+    status = trust.get(key, "untrusted")
+    return "ok" if status == "trusted" else status
 
 
 def cli_cell(root):
@@ -149,10 +203,11 @@ def check(root, home, scope):
     user = load(home / ".codex/config.toml", tomllib.load)
     state = user.get("hooks", {}).get("state", {}) if isinstance(user, dict) else {}
     state = state if isinstance(state, dict) else {}
+    trust = codex_trust(home.absolute(), root.absolute()) if state else None
     cfg = str(codex_path.absolute())
 
     pre = lambda d: hook_entries(d, "PreToolUse")
-    ok = lambda found: "ok" if found else "missing"
+    ok = lambda found: hook_cell(found, home)
     cli = cli_cell(root)
     table = {
         "hyper-jev skill": skill_cells(skill_dirs, "hyper-jev", scope == "user"),
@@ -161,7 +216,9 @@ def check(root, home, scope):
             "claude": ok(find(pre(claude), lambda m: m == "Bash", "scope_sentinel.py")),
             "codex": codex_cell(
                 find(pre(codex), lambda m: m == "Bash", "scope_sentinel.py"),
+                home,
                 state,
+                trust,
                 cfg,
                 "pre_tool_use",
             ),
@@ -177,7 +234,9 @@ def check(root, home, scope):
             "claude": ok(find(pre(claude), all_in(CLAUDE_WRITE), "scope_sentinel.py")),
             "codex": codex_cell(
                 find(pre(codex), lambda m: m == "apply_patch", "scope_sentinel.py"),
+                home,
                 state,
+                trust,
                 cfg,
                 "pre_tool_use",
             ),
@@ -203,7 +262,9 @@ def check(root, home, scope):
                     lambda m: True,
                     "compact_advisor.py hook codex",
                 ),
+                home,
                 state,
+                trust,
                 cfg,
                 "stop",
             ),
@@ -228,6 +289,20 @@ def check(root, home, scope):
             else "n/a (user scope only)",
             "codex": "n/a (unavailable)",
             "agy": "n/a (unavailable)",
+        },
+        # Added to ~/.claude/settings.json by hand, so a lost line would otherwise go unnoticed.
+        "skill router hook": {
+            "claude": ok(
+                find(
+                    hook_entries(claude, "UserPromptSubmit"),
+                    lambda m: True,
+                    "/skill_router.py",
+                )
+            )
+            if scope == "user"
+            else "n/a (user scope only)",
+            "codex": "n/a (not checked)",
+            "agy": "n/a (not checked)",
         },
     }
     return table
@@ -256,7 +331,9 @@ def main(argv=None):
         print(f"jevdev checkout: {git('--abbrev-ref', 'HEAD') or '?'} @ {git('--short', 'HEAD') or '?'}")
     print(render(table))
     return (
-        1 if any(c == "missing" for row in table.values() for c in row.values()) else 0
+        1
+        if any(c in ("missing", "script not found") for row in table.values() for c in row.values())
+        else 0
     )
 
 

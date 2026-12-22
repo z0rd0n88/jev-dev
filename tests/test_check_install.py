@@ -1,6 +1,7 @@
 """Phase 7 checks: install-check table cells and exit codes on tmp copies of the configs."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,10 +22,32 @@ FEATURES = [
     "ask_jev_files CLI",
     "bash output pruner",
     "workflow router hook",
+    "skill router hook",
 ]
-PRUNER_LIKE = ["bash output pruner", "workflow router hook"]  # Claude user scope only
 ROUTER = "workflow router hook"
+SKILL_ROUTER = "skill router hook"
+PRUNER_LIKE = ["bash output pruner", ROUTER, SKILL_ROUTER]  # Claude user scope only
 HOOK_KEYS = ["pre_tool_use:0:0", "pre_tool_use:1:0", "stop:0:0"]
+# Stands in for `codex app-server`, so no test runs a real codex: the hash "sha256:abc" is the trusted one,
+# any other reads as changed. Like the real server it stays up after replying, until stdin closes.
+CODEX_STUB = f"""#!{sys.executable}
+import json, os, sys, tomllib
+for line in sys.stdin:
+    if json.loads(line).get("id") == 2:
+        with open(os.environ["CODEX_HOME"] + "/config.toml", "rb") as f:
+            state = tomllib.load(f)["hooks"]["state"]
+        hooks = [
+            {{"key": k, "trustStatus": "trusted" if v["trusted_hash"] == "sha256:abc" else "modified"}}
+            for k, v in state.items()
+        ]
+        print(json.dumps({{"method": "configWarning", "params": {{}}}}))
+        print(json.dumps({{"id": 2, "result": {{"data": [{{"hooks": hooks}}]}}}}), flush=True)
+"""
+STUB_DIR = JEVDEV.parent / "codex-stub"
+STUB_DIR.mkdir()
+(STUB_DIR / "codex").write_text(CODEX_STUB)
+(STUB_DIR / "codex").chmod(0o755)
+os.environ["PATH"] = f"{STUB_DIR}{os.pathsep}{os.environ['PATH']}"
 
 
 def make_root(tmp):
@@ -86,7 +109,9 @@ def check_all_ok():
             assert list(cells) == ["claude", "codex", "agy"], cells
             for host, cell in cells.items():
                 want = "ok"
-                if (feature, host) == ("compaction advisor", "agy") or (
+                if feature == SKILL_ROUTER and host != "claude":
+                    want = "n/a (not checked)"
+                elif (feature, host) == ("compaction advisor", "agy") or (
                     feature in PRUNER_LIKE and host != "claude"
                 ):
                     want = "n/a (unavailable)"
@@ -214,15 +239,23 @@ def apply_claude_snippet(home, snippet):
         (home / ".claude/skills" / name).symlink_to(JEVDEV / ".agents/skills" / name)
 
 
-ROUTER_CMD = "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py hook"
+ROUTER_SCRIPT = "Projects/my-skills/skills/workflow-router/hooks/jev_route.py"
+ROUTER_CMD = f"python3 ~/{ROUTER_SCRIPT} hook"
+SKILL_ROUTER_CMD = (
+    f"bash -c 'exec bash {JEVDEV}/with_jev_key.sh python3 {JEVDEV}/skill_router.py "
+    "--host claude --roster library hook' || true"
+)
 
 
-def add_router_hook(home, command=ROUTER_CMD):
-    """Add a UserPromptSubmit hook running `command` to the tmp home's Claude settings."""
+def add_router_hook(home, *commands):
+    """Set the tmp home's Claude UserPromptSubmit hooks to `commands`; the workflow router's script exists there."""
+    script = home / ROUTER_SCRIPT
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.touch()
     path = home / ".claude/settings.json"
     settings = json.loads(path.read_text())
     settings.setdefault("hooks", {})["UserPromptSubmit"] = [
-        {"hooks": [{"type": "command", "command": command}]}
+        {"hooks": [{"type": "command", "command": c}]} for c in commands
     ]
     path.write_text(json.dumps(settings))
 
@@ -238,8 +271,98 @@ def check_workflow_router_hook():
         assert cell() == "missing"
         add_router_hook(home, "python3 ~/Projects/my-skills/skills/workflow-router/hooks/jev_route.py ask 'x'")
         assert cell() == "missing"
-        add_router_hook(home)
+        add_router_hook(home, ROUTER_CMD)
         assert cell() == "ok"
+        (home / ROUTER_SCRIPT).unlink()
+        assert cell() == "script not found"
+
+
+def check_skill_router_hook():
+    """The row reads ok only for a UserPromptSubmit hook that runs this repo's skill_router.py."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, snippet = user_home(tmp)
+        apply_claude_snippet(home, snippet)
+        cell = lambda: check_install.check(JEVDEV, home, "user")[SKILL_ROUTER]["claude"]
+        assert cell() == "missing"
+        add_router_hook(home, ROUTER_CMD)
+        assert cell() == "missing"
+        add_router_hook(home, SKILL_ROUTER_CMD)
+        assert cell() == "ok"
+        add_router_hook(home, SKILL_ROUTER_CMD.replace(str(JEVDEV), f"{tmp}/gone"))
+        assert cell() == "script not found"
+
+
+def check_script_not_found():
+    """2026-12-21: hooks that ran scripts under a deleted checkout read ok on every host."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, snippet = user_home(tmp, trusted=True)
+        apply_claude_snippet(home, snippet)
+        add_router_hook(home, ROUTER_CMD, SKILL_ROUTER_CMD)
+        assert run_user(home).returncode == 0
+        configs = [
+            home / rel
+            for rel in (".claude/settings.json", ".codex/hooks.json", ".gemini/config/hooks.json")
+        ]
+        wired = {p: p.read_text() for p in configs}
+        gates = ["bash gate", "write gate", "compaction advisor"]
+        # The whole checkout gone, then only the wrapper script every command starts with.
+        for old, new in (
+            (str(JEVDEV), f"{tmp}/gone"),
+            (f"{JEVDEV}/with_jev_key.sh", "$HOME/gone/with_jev_key.sh"),
+        ):
+            for p, text in wired.items():
+                p.write_text(text.replace(old, new))
+            table = check_install.check(JEVDEV, home, "user")
+            for feature in gates:
+                for host in ["claude", "codex", "agy"]:
+                    want = "script not found"
+                    if (feature, host) == ("compaction advisor", "agy"):
+                        want = "n/a (unavailable)"
+                    assert table[feature][host] == want, (new, feature, host, table[feature])
+        for p, text in wired.items():
+            p.write_text(text)
+        # Codex alone is enough for exit 1.
+        codex = home / ".codex/hooks.json"
+        codex.write_text(codex.read_text().replace(str(JEVDEV), f"{tmp}/gone"))
+        r = run_user(home)
+        assert r.returncode == 1 and "| script not found |" in r.stdout, (r.stdout, r.stderr)
+
+
+def check_codex_modified():
+    """2026-12-21: a changed hook keeps its trust key, but Codex marks it modified and does not run it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, snippet = user_home(tmp, trusted=True)
+        apply_claude_snippet(home, snippet)
+        add_router_hook(home, ROUTER_CMD, SKILL_ROUTER_CMD)
+        cfg = home / ".codex/config.toml"
+        cfg.write_text(cfg.read_text().replace("sha256:abc", "sha256:old", 1))
+        codex = lambda: {
+            f: check_install.check(JEVDEV, home, "user")[f]["codex"]
+            for f in ("bash gate", "write gate", "compaction advisor")
+        }
+        want = {"bash gate": "modified", "write gate": "ok", "compaction advisor": "ok"}
+        assert codex() == want, codex()
+        r = run_user(home)
+        assert r.returncode == 0, (r.stdout, r.stderr)  # like untrusted: only the user can trust it
+
+
+def check_codex_cannot_be_asked():
+    """No codex on PATH, or one that dies or talks nonsense: a trust entry reads unverified, never ok."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home, _ = user_home(tmp, trusted=True)
+        path = os.environ["PATH"]
+        bad = Path(tmp) / "bin"
+        bad.mkdir()
+        try:
+            os.environ["PATH"] = str(bad)
+            for stub in (None, "exit 1", "echo not json", 'echo \'{"id": 2, "error": {"code": -1}}\''):
+                if stub:
+                    (bad / "codex").write_text(f"#!/bin/sh\n{stub}\n")
+                    (bad / "codex").chmod(0o755)
+                cell = check_install.check(JEVDEV, home, "user")["bash gate"]["codex"]
+                assert cell == "unverified", (stub, cell)
+        finally:
+            os.environ["PATH"] = path
 
 
 def check_user_scope():
@@ -256,6 +379,7 @@ def check_user_scope():
             "compaction advisor",
             "bash output pruner",
             ROUTER,
+            SKILL_ROUTER,
         ]:
             assert table[feature]["claude"] == "missing", (feature, table[feature])
         assert table["bash output pruner"]["codex"] == "n/a (unavailable)", table
@@ -271,11 +395,13 @@ def check_user_scope():
 
         apply_claude_snippet(home, snippet)
         table = check_install.check(JEVDEV, home, "user")
-        # The snippet is install_user's; the router hook comes from my-skills, so it stays missing here.
-        assert all(row["claude"] == "ok" for f, row in table.items() if f != ROUTER), table
-        assert table[ROUTER]["claude"] == "missing", table
-        add_router_hook(home)
-        assert check_install.check(JEVDEV, home, "user")[ROUTER]["claude"] == "ok"
+        # The snippet is install_user's; both router hooks are added by hand, so they stay missing here.
+        routers = [ROUTER, SKILL_ROUTER]
+        assert all(row["claude"] == "ok" for f, row in table.items() if f not in routers), table
+        assert all(table[f]["claude"] == "missing" for f in routers), table
+        add_router_hook(home, ROUTER_CMD, SKILL_ROUTER_CMD)
+        table = check_install.check(JEVDEV, home, "user")
+        assert all(table[f]["claude"] == "ok" for f in routers), table
         r = run_user(home)
         assert r.returncode == 0, (r.stdout, r.stderr)  # untrusted alone keeps exit 0
 

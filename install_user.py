@@ -53,37 +53,43 @@ def wanted_agy(jevdev):
     }
 
 
+def ours(h):
+    return isinstance(h, dict) and any(s in str(h.get("command", "")) for s in OWNED)
+
+
 def owned(g):
-    return any(
-        isinstance(h, dict) and any(s in str(h.get("command", "")) for s in OWNED)
-        for h in g.get("hooks", [])
-    )
+    return any(ours(h) for h in g.get("hooks", []))
 
 
 def merge_codex(data, wanted):
-    """data with every owned hook replaced by `wanted`; data itself when its owned groups already match."""
+    """data with every owned hook replaced by `wanted`; data itself when its owned groups already match.
+
+    Codex keys hook trust by position, so a hook with the same event and matcher is replaced where it is:
+    moving another tool's hook would lose its trust.
+    """
     hooks = data.setdefault("hooks", {})
     have = [(e, g) for e, groups in hooks.items() for g in groups if owned(g)]
     if sorted(map(json.dumps, have)) == sorted(map(json.dumps, wanted)):
         return data
+    todo = {(event, g.get("matcher")): g for event, g in wanted}
     for event in list(hooks):
         kept = []
         for g in hooks[event]:
             if owned(g):
-                g = {
-                    **g,
-                    "hooks": [
-                        h
-                        for h in g["hooks"]
-                        if not any(s in str(h.get("command", "")) for s in OWNED)
-                    ],
-                }
-            if g.get("hooks"):
-                kept.append(g)
+                merged = []
+                for h in g["hooks"]:
+                    if not ours(h):
+                        merged.append(h)
+                    elif new := todo.pop((event, g.get("matcher")), None):
+                        merged += new["hooks"]
+                if not merged:
+                    continue
+                g = {**g, "hooks": merged}
+            kept.append(g)
         hooks[event] = kept
         if not kept:
             del hooks[event]
-    for event, g in wanted:
+    for (event, _), g in todo.items():
         hooks.setdefault(event, []).append(g)
     return data
 
