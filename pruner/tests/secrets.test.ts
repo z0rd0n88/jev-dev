@@ -74,6 +74,13 @@ const FLAGGED: [string, string][] = [
   ['ps eU1000', 'ok'],
   ['ps axeopid,command', 'ok'],
   ['echo $(ps e)', 'ok'],
+  ['echo "$(ps -p $(pgrep bot | head -1) eww)"', 'ok'],
+  ['echo $(ps -p 1 \\\neww)', 'ok'],
+  ['ps eww1234', 'ok'],
+  ['ps e1234', 'ok'],
+  [`ps -p $(pgrep -f 'x)y|z') e`, 'ok'],
+  [`ps -o 'pid;comm' e`, 'ok'],
+  [`ps -p "$(pgrep 'a|b')" e`, 'ok'],
   [`ps -o user:32,pid:10,ppid:10,pgid:10,pcpu:8,pmem:8,vsz:12,rss:12,tty:10,stat:6 e`, 'ok'],
   ['npm test', 'OPENAI_API_KEY=sk-abc123'],
   ['npm test', 'DB_PASSWORD=hunter2'],
@@ -207,6 +214,7 @@ const CLEAN: [string, string][] = [
   ['ps -o pid,time -C node', 'ok'],
   ['ps aux', 'ok'],
   ['ps aux | grep server', 'ok'],
+  ['ps aux | grep "node server"', 'ok'],
   ['docker compose ps redis', 'ok'],
 ];
 

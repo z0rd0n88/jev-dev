@@ -9,24 +9,27 @@ const SECRET_COMMAND =
 const PS = /(?:^|[\s|;&'"(`/])ps[ \t]+([^|;&\n]*)/g;
 // The letters procps reads as options without a dash, so a service name (`docker compose ps redis`) is not a group.
 const PS_GROUP = /^[acefghjklmnoprstuvwxALMNOSTUVXZ]+$/;
-// A group with `e` whose last option carries its value attached: `ps ewwp1234`, `ps axeopid,command`.
-const PS_ATTACHED = /^[acfghjlmnrsuvwxALMNSTVXZ]*e[acefghjlmnrsuvwxALMNSTVXZ]*[oOptUk]/;
+// A group with `e` that runs into an attached value: `ps ewwp1234`, `ps axeopid,command`, `ps e1234`.
+const PS_ATTACHED = /^[acfghjlmnrsuvwxALMNSTVXZ]*e[acefghjlmnrsuvwxALMNSTVXZ]*[oOptUk\d]/;
 
 function psShowsEnvironment(command: string): boolean {
-  // The arguments end at `|`, `;`, `&` or a line break. In `flat` a line continuation is joined, and a `$(...)`, a
-  // backtick span or a `>&1` is one plain word, so those characters inside one do not end the arguments early. The
-  // command is also read as written, for a `ps` that is itself inside a substitution.
-  let flat = command.replace(/\\\r?\n/g, ' ').replace(/[<>]&[\d-]*/g, ' ');
-  for (let depth = 0; depth < 4; depth++) flat = flat.replace(/\$\([^()]*\)|`[^`]*`/g, ' _ ');
-  for (const view of [command, flat]) {
-    for (const [, args] of view.matchAll(PS)) {
-      // A backslash is shell quoting (`sh -c \"ps e\"`), never part of an option.
-      for (const word of args!.replace(/\\/g, '').split(/[\s'"()`<>]+/)) {
-        if ((word.includes('e') && PS_GROUP.test(word)) || PS_ATTACHED.test(word)) return true;
-      }
-    }
+  // A line continuation is joined, and the `&` of `2>&1` ends nothing.
+  const flat = command.replace(/\\\r?\n/g, ' ').replace(/[<>]&[\d-]*/g, ' ');
+  for (const match of flat.matchAll(PS)) {
+    const args = match[1]!;
+    // The arguments end at `|`, `;`, `&` or a line break. Inside a `$(...)`, a backtick span or a quoted string those
+    // characters end nothing, and this does not parse the shell to tell. So where the arguments hold a substitution or
+    // an unpaired quote, every word to the end of the command is read, and that answer is final.
+    if (/\$\(|`/.test(args) || args.split(/['"]/).length % 2 === 0) return hasPsEnvironmentWord(flat.slice(match.index));
+    if (hasPsEnvironmentWord(args)) return true;
   }
   return false;
+}
+
+function hasPsEnvironmentWord(text: string): boolean {
+  // A backslash is shell quoting (`sh -c \"ps e\"`), never part of an option.
+  return text.replace(/\\/g, '').split(/[\s'"()`<>|;&]+/)
+    .some(word => (word.includes('e') && PS_GROUP.test(word)) || PS_ATTACHED.test(word));
 }
 
 const VALUE = String.raw`(?:[^\s'";,\`$]|\$(?!\()|,(?![A-Za-z_][\w.]{0,64}[(= \t])){1,4096}`;
