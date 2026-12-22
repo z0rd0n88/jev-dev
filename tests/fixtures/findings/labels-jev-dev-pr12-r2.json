@@ -1,0 +1,13 @@
+{
+  "repo": "z0rd0n88/jev-dev",
+  "pr": 12,
+  "round": 2,
+  "note": "Hand labels for a later Multi-Agent Review round, written before any Jev score existed for these rows. duplicate = same defect as a prior-round finding, at the same or additional sites with the same cause, so a fix that left part of a defect open counts. follow_on = a new defect about a prior subject: one the fix created, or a missing or weak test for it. Neither = no parsed prior-round finding describes it. unsure = a second annotator could fairly disagree. title pins the label to its finding. One annotator (Claude, 2026-12-22), from the title, location and first line of each finding and of the prior round. Rounds two and three of this PR are cut short by redaction (a quoted private-key header), so later findings of both rounds are absent.",
+  "rows": {
+    "H1": {"duplicate": false, "follow_on": true, "prior": "H1", "unsure": false, "title": "Quadratic backtracking in the shared secret list turns a crafted `--diff` under 1 MB into a multi-minute CPU hang; `--timeout` does not cover it", "reason": "the shared list the fix adopted backtracks"},
+    "H2": {"duplicate": true, "follow_on": false, "prior": "H2", "unsure": false, "title": "The H2 fix is half of the fix: the redaction tail still erases a whole no-whitespace statement, and the `redacted` count cannot tell that from `max_tokens=[REDACTED]`", "reason": "the tail still hides a whole statement"},
+    "H3": {"duplicate": true, "follow_on": false, "prior": "H3", "unsure": false, "title": "`--fail-on-drift` keys on the `choice` string alone: a blinded diff, `unclear`, a non-argmax choice and a 0.01-confidence `implements` all exit 0", "reason": "the exit status still ignores confidence and unclear"},
+    "M1": {"duplicate": true, "follow_on": false, "prior": "M1", "unsure": false, "title": "`--decision` is never redacted; sent to the provider and echoed raw, control characters included", "reason": "the decision is still unredacted"},
+    "M2": {"duplicate": false, "follow_on": true, "prior": "H1", "unsure": false, "title": "Shared `SECRETS` widening changes the live Scope Sentinel hook's behaviour for every Bash/Write call, under an unchanged `SENTINEL_VERSION`, with no replay", "reason": "widening the shared list changed the live hook"}
+  }
+}
