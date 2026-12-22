@@ -70,7 +70,6 @@ ALLOWED = {
     "TMPDIR",
     "JEV_BASE_URL",
     "JEV_ALLOW_LOCAL",
-    "TYPESAFE_API_KEY",
     "OPENROUTER_API_KEY",
     *PROXY_ENV,
 }
@@ -109,7 +108,7 @@ def rec() -> dict:
 def raises(
     cfg: dict | None = None, timeout: float = jev_patterns.DEFAULT_TIMEOUT, **env: str
 ) -> JevError:
-    use(cfg, **{"TYPESAFE_API_KEY": "k", **env})
+    use(cfg, **{"OPENROUTER_API_KEY": "k", **env})
     try:
         call({"a": 1}, QUESTIONS, job="t", timeout=timeout)
     except JevError as e:
@@ -123,7 +122,7 @@ def check_call() -> None:
     """AC-1.1: argv, stdin, isolated environment, response and tokens."""
     use(
         GH_TOKEN="ghp_leak",
-        TYPESAFE_API_KEY="k",
+        OPENROUTER_API_KEY="k",
         JEV_MODEL="m1",
         JEV_BASE_URL="http://127.0.0.1:1",
         JEV_ALLOW_LOCAL="1",
@@ -140,10 +139,10 @@ def check_call() -> None:
         "t",
     ], r["argv"]
     assert json.loads(r["stdin"]) == {"a": 1}, r["stdin"]
-    assert set(r["env"]) <= ALLOWED - {"OPENROUTER_API_KEY"}, sorted(r["env"])
+    assert set(r["env"]) <= ALLOWED, sorted(r["env"])
     assert "GH_TOKEN" not in r["env"] and "JEV_MODEL" not in r["env"], sorted(r["env"])
     assert (
-        r["env"]["TYPESAFE_API_KEY"] == "k"
+        r["env"]["OPENROUTER_API_KEY"] == "k"
         and r["env"]["JEV_BASE_URL"] == "http://127.0.0.1:1"
         and r["env"]["JEV_ALLOW_LOCAL"] == "1"
     ), r["env"]
@@ -152,7 +151,7 @@ def check_call() -> None:
     assert input_tokens(response) == 42, response
     assert r["sid"] != os.getsid(0), "jev must run in its own session"
 
-    use(TYPESAFE_API_KEY="k")
+    use(OPENROUTER_API_KEY="k")
     call("PROMPT: x", QUESTIONS, job="t", model="m2")
     assert rec()["stdin"] == "PROMPT: x", rec()
     assert rec()["argv"][:2] == ["-m", "m2"], rec()["argv"]
@@ -172,17 +171,17 @@ def check_proxy_env() -> None:
     use(
         GH_TOKEN="ghp_leak",
         http_proxy="http://user:pass@plain.proxy.example:3128",
-        TYPESAFE_API_KEY="k",
+        OPENROUTER_API_KEY="k",
         **PROXY_ENV,
     )
     call({"a": 1}, QUESTIONS, job="t")
     env = rec()["env"]
     assert {k: env.get(k) for k in PROXY_ENV} == PROXY_ENV, sorted(env)
     assert "GH_TOKEN" not in env and "http_proxy" not in env, sorted(env)
-    assert set(env) <= ALLOWED - {"OPENROUTER_API_KEY"}, sorted(env)
+    assert set(env) <= ALLOWED, sorted(env)
 
     # each only if set: a parent without a proxy passes none, not empty values
-    use(GH_TOKEN="ghp_leak", TYPESAFE_API_KEY="k")
+    use(GH_TOKEN="ghp_leak", OPENROUTER_API_KEY="k")
     call({"a": 1}, QUESTIONS, job="t")
     env = rec()["env"]
     assert not set(PROXY_ENV) & set(env), sorted(env)
@@ -202,7 +201,8 @@ def check_errors() -> None:
     e = raises({"exit": 2, "stderr_hex": "fffe0a"})
     assert e.returncode == 2 and e.stderr == "\ufffd\ufffd", (e.returncode, e.stderr)
 
-    for env in ({}, {"TYPESAFE_API_KEY": "", "OPENROUTER_API_KEY": ""}):
+    # A TypeSafe key alone is no key: only OPENROUTER_API_KEY is read.
+    for env in ({}, {"OPENROUTER_API_KEY": ""}, {"TYPESAFE_API_KEY": "k"}):
         use(**env)
         try:
             call({"a": 1}, QUESTIONS, job="t")
@@ -215,10 +215,6 @@ def check_errors() -> None:
         assert not (TMP / "rec.json").exists(), "stub must not run without a key"
 
     use(TYPESAFE_API_KEY="k", OPENROUTER_API_KEY="k2")
-    call({"a": 1}, QUESTIONS, job="t")
-    assert "OPENROUTER_API_KEY" not in rec()["env"], sorted(rec()["env"])
-
-    use(TYPESAFE_API_KEY="", OPENROUTER_API_KEY="k2")
     call({"a": 1}, QUESTIONS, job="t")
     assert (
         rec()["env"].get("OPENROUTER_API_KEY") == "k2"
@@ -270,7 +266,7 @@ def check_helpers() -> None:
 def check_job_positional() -> None:
     """#80: call()'s argv, fed to the real bin/jev as a dry run, sends {model, state, questions} and no job."""
     job = "JOB-LABEL-MARKER"
-    use(TYPESAFE_API_KEY="k", JEV_MODEL="m1")
+    use(OPENROUTER_API_KEY="k", JEV_MODEL="m1")
     call({"a": 1}, QUESTIONS, job=job)
     r = rec()
     # -j is jev's bare full-JSON flag; "--" ends the options, and the job is the positional <question> after them.

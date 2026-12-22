@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # jev — TypeSafe Jev (System One) from the shell.
-# POST https://api.typesafe.ai/v1/systemone   docs: https://docs.typesafe.ai/concepts/system-one
+# POST https://openrouter.ai/api/v1/systemone   docs: https://docs.typesafe.ai/concepts/system-one
 # Source of ~/.local/bin/jev; install with: mkdir -p ~/.local/bin && install -m 755 bin/jev ~/.local/bin/jev
 set -euo pipefail
 
@@ -24,15 +24,13 @@ Options:
 
 Exit status (noul only): 0 if probability >= 0.5, 1 if below. Gate scripts on it.
 
-Env — set one key; its prefix picks the route:
-  TYPESAFE_API_KEY  or OPENROUTER_API_KEY (either is read)
-      sk-or-...  -> https://openrouter.ai/api
-      vck_...    -> https://ai-gateway.vercel.sh/typesafe
-      otherwise  -> https://api.typesafe.ai
-  JEV_BASE_URL      override the route explicitly
+Env:
+  OPENROUTER_API_KEY  an OpenRouter key (sk-or-...); the only key read
+  JEV_BASE_URL        may restate https://openrouter.ai/api, or with
+                      JEV_ALLOW_LOCAL=1 name a loopback server (sent no key)
 
-Both gateways keep TypeSafe's request/response shape, so only the URL and key
-differ. Cloudflare Workers AI also serves Jev but with a different shape.
+Every request goes to https://openrouter.ai/api/v1/systemone. No other
+provider is called, and TYPESAFE_API_KEY is ignored.
 
 Examples:
   jev 'Does this request a refund?' 'I want my money back'
@@ -87,16 +85,11 @@ else
        else {} end)}}')
 fi
 
-key=${TYPESAFE_API_KEY:-${OPENROUTER_API_KEY:-}}
+key=${OPENROUTER_API_KEY:-}
 
-# The key prefix picks the route; JEV_BASE_URL overrides. Both gateways keep
-# TypeSafe's request/response shape, so only the URL and the key differ.
-case $key in
-  sk-or-*) base=https://openrouter.ai/api ;;
-  vck_*)   base=https://ai-gateway.vercel.sh/typesafe ;;
-  *)       base=https://api.typesafe.ai ;;
-esac
-# JEV_BASE_URL may only re-state the key's own https route, or (with JEV_ALLOW_LOCAL=1) name a
+# OpenRouter is the only remote route. TYPESAFE_API_KEY is never read.
+base=https://openrouter.ai/api
+# JEV_BASE_URL may only re-state the OpenRouter https route, or (with JEV_ALLOW_LOCAL=1) name a
 # loopback server that is never sent the key, so an inherited override can't redirect the key.
 auth=1
 if [ -n "${JEV_BASE_URL:-}" ]; then
@@ -107,13 +100,13 @@ if [ -n "${JEV_BASE_URL:-}" ]; then
     [ "${JEV_ALLOW_LOCAL:-}" = 1 ] || { echo "jev: local JEV_BASE_URL needs JEV_ALLOW_LOCAL=1 (no key is sent there)" >&2; exit 64; }
     base=$url auth=0
   else
-    echo "jev: JEV_BASE_URL must be $base (the route for this key) or below it; refusing $url" >&2; exit 64
+    echo "jev: JEV_BASE_URL must be $base or below it; refusing $url" >&2; exit 64
   fi
 fi
 
 # -n resolves the route but needs no key, so you can check both offline.
 [ "$dry" = 1 ] && { printf '%s\n' "$body"; echo "-> POST $base/v1/systemone" >&2; exit 0; }
-[ "$auth" = 0 ] || [ -n "$key" ] || { echo "jev: set TYPESAFE_API_KEY or OPENROUTER_API_KEY (export from ~/.secrets)" >&2; exit 78; }
+[ "$auth" = 0 ] || [[ $key == sk-or-* ]] || { echo "jev: set OPENROUTER_API_KEY to an OpenRouter key (sk-or-..., export from ~/.secrets)" >&2; exit 78; }
 
 hdr=(-H 'Content-Type: application/json') auth_hdr=
 [ "$auth" = 1 ] && hdr+=(-H @-) auth_hdr="Authorization: Bearer $key"

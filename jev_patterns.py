@@ -3,8 +3,8 @@
 - call runs JEV -m <model> -q <questions JSON> -j -- <job> with the state on stdin. -j is the bare
   full-JSON flag; the job fills jev's required <question> positional, which -q mode ignores
   (a str verbatim, anything else JSON-encoded), one attempt, default timeout 40 s.
-- The child environment is SAFE_ENV (each only if set) plus one key: TYPESAFE_API_KEY when
-  non-empty, else OPENROUTER_API_KEY when non-empty. JEV_MODEL travels as -m, never in env.
+- The child environment is SAFE_ENV (each only if set) plus OPENROUTER_API_KEY, the one key jev
+  reads. TYPESAFE_API_KEY is never forwarded. JEV_MODEL travels as -m, never in env.
 - SAFE_ENV forwards the proxy settings (HTTPS_PROXY, NO_PROXY, each in either case) and the CA
   bundle (CURL_CA_BUNDLE, SSL_CERT_FILE), so curl inside jev works behind a proxy with its own CA.
   A proxy URL can carry credentials (user:pass@host); jev needs it to reach the provider, so it
@@ -25,9 +25,7 @@ from redaction import redact_state
 JEV = Path(os.environ.get("JEV_BIN") or Path.home() / ".local/bin/jev")
 DEFAULT_MODEL = "jev-latest"
 DEFAULT_TIMEOUT = 40.0
-NO_KEY = (
-    "Jev key unavailable in environment; set TYPESAFE_API_KEY or OPENROUTER_API_KEY"
-)
+NO_KEY = "Jev key unavailable in environment; set OPENROUTER_API_KEY"
 SAFE_ENV = (
     "PATH",
     "HOME",
@@ -56,9 +54,7 @@ class JevError(RuntimeError):
 
 
 def has_key() -> bool:
-    return bool(
-        os.environ.get("TYPESAFE_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
-    )
+    return bool(os.environ.get("OPENROUTER_API_KEY"))
 
 
 def model_name(model: str | None = None) -> str:
@@ -67,11 +63,10 @@ def model_name(model: str | None = None) -> str:
 
 def isolated_env() -> dict[str, str]:
     env = {k: os.environ[k] for k in SAFE_ENV if k in os.environ}
-    for key in ("TYPESAFE_API_KEY", "OPENROUTER_API_KEY"):
-        if os.environ.get(key):
-            env[key] = os.environ[key]
-            return env
-    raise JevError(NO_KEY)
+    if not os.environ.get("OPENROUTER_API_KEY"):
+        raise JevError(NO_KEY)
+    env["OPENROUTER_API_KEY"] = os.environ["OPENROUTER_API_KEY"]
+    return env
 
 
 def input_tokens(response: dict) -> int:

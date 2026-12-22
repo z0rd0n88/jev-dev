@@ -84,7 +84,7 @@ else:
 def run_cli(tmp, rows, *extra):
     fixture = tmp / "f.jsonl"
     fixture.write_text("\n".join(r if isinstance(r, str) else json.dumps(r) for r in rows) + "\n")
-    env = {**os.environ, "JEV_BIN": str(tmp / "jev"), "TYPESAFE_API_KEY": "stub"}
+    env = {**os.environ, "JEV_BIN": str(tmp / "jev"), "OPENROUTER_API_KEY": "stub"}
     done = subprocess.run([sys.executable, str(SOURCE), str(fixture), *extra],
                           capture_output=True, text=True, env=env)
     return done.returncode, done.stdout

@@ -88,7 +88,7 @@ class Env:
         }
         env["JEV_BIN"] = str(self.stub_dir / "jev")
         if keys:
-            env["TYPESAFE_API_KEY"] = "stub-key"
+            env["OPENROUTER_API_KEY"] = "stub-key"
         done = subprocess.run(
             [sys.executable, str(SCRIPT), *args],
             cwd=self.repo,

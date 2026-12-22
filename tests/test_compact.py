@@ -127,7 +127,7 @@ def run(tmp: Path, host: str, event: dict, extra_env: dict | None = None):
     env = {
         **os.environ,
         "JEV_BIN": str(tmp / "jev"),
-        "TYPESAFE_API_KEY": "stub",
+        "OPENROUTER_API_KEY": "stub",
         "CLAUDE_PROJECT_DIR": str(tmp),
         "SCOPE_SENTINEL": "1",
         **(extra_env or {}),

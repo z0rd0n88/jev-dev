@@ -89,15 +89,15 @@ def test_isolated_env():
     try:
         os.environ["GH_TOKEN"] = "ghp_leaked_token"
         os.environ["AWS_SECRET_ACCESS_KEY"] = "aws_secret"
-        os.environ["TYPESAFE_API_KEY"] = "safe_jev_key"
+        os.environ["OPENROUTER_API_KEY"] = "safe_jev_key"
 
         env = module.get_isolated_env()
-        assert "TYPESAFE_API_KEY" in env
+        assert "OPENROUTER_API_KEY" in env
         assert "GH_TOKEN" not in env
         assert "AWS_SECRET_ACCESS_KEY" not in env
 
         # Missing key raises
-        del os.environ["TYPESAFE_API_KEY"]
+        del os.environ["OPENROUTER_API_KEY"]
         if "OPENROUTER_API_KEY" in os.environ:
             del os.environ["OPENROUTER_API_KEY"]
         try:
@@ -162,7 +162,7 @@ def run_cli_test(tmp: Path, stub_script: str, ledger_text: str, handoff_text: st
     env = {
         **os.environ,
         "JEV_BIN": str(jev_path),
-        "TYPESAFE_API_KEY": "stub_key",
+        "OPENROUTER_API_KEY": "stub_key",
     }
 
     cmd = [sys.executable, str(SOURCE), "--ledger", str(ledger_path), "--handoff", str(handoff_path), *extra_flags]

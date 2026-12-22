@@ -107,7 +107,7 @@ def run_hook(
         **os.environ,
         **(extra_env or {}),
         "JEV_BIN": str(tmp / "jev"),
-        "TYPESAFE_API_KEY": "stub",
+        "OPENROUTER_API_KEY": "stub",
         "CLAUDE_PROJECT_DIR": str(tmp),
         "SCOPE_SENTINEL": enabled,
     }

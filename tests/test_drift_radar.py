@@ -151,7 +151,7 @@ def test_rejects_empty_decision_and_diff():
             assert False, "Should have raised ValueError on an empty diff"
         except ValueError as e:
             assert "empty" in str(e)
-    with mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "test-key"}):
+    with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}):
         with mock.patch("subprocess.run") as run:
             try:
                 module.evaluate_drift("   ", "--- a/f\n+++ b/f\n+line\n")
@@ -274,7 +274,7 @@ def test_confidence_and_json_traversal():
         stderr = ""
 
     with mock.patch("subprocess.run", return_value=MockProcess()):
-        with mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "test-key"}):
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}):
             res = module.evaluate_drift("decision", "diff")
             assert res["result"] == "implements"
             assert res["confidence"] == 0.88, f"Expected 0.88, got {res['confidence']}"
@@ -289,7 +289,7 @@ def test_error_sanitization_and_timeout():
         stdout = ""
         stderr = "HTTP 401 Unauthorized: Bearer sk-ant-secret-123456"
 
-    with mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "test-key"}):
+    with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}):
         with mock.patch("subprocess.run", return_value=FailingProcess()):
             try:
                 module.evaluate_drift("decision", "diff")
@@ -320,7 +320,7 @@ def test_rejects_unknown_choice_and_bad_confidence():
 
         return mock.patch("subprocess.run", return_value=MockProcess())
 
-    with mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "test-key"}):
+    with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}):
         with respond({"choice": "approve"}):
             try:
                 module.evaluate_drift("decision", "diff")
@@ -358,7 +358,7 @@ def test_rejects_non_argmax_choice():
 
         return mock.patch("subprocess.run", return_value=MockProcess())
 
-    with mock.patch.dict(os.environ, {"TYPESAFE_API_KEY": "test-key"}):
+    with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}):
         for answer in (
             {"choice": "implements", "probabilities": {"implements": 0.01, "contradicts": 0.99}},
             {"choice": "implements", "probabilities": {"contradicts": 0.99}, "confidence": 0.99},
@@ -402,7 +402,7 @@ def test_evaluate_drift_offline_stub():
         stub_jev.chmod(0o755)
 
         env_backup = dict(os.environ)
-        os.environ["TYPESAFE_API_KEY"] = "mock-key"
+        os.environ["OPENROUTER_API_KEY"] = "mock-key"
         try:
             module = load_module()
             stub = mock.patch("jev_patterns.JEV", stub_jev)
@@ -432,7 +432,7 @@ def test_evaluate_drift_offline_stub():
 
 def test_evaluate_drift_missing_key():
     env_backup = dict(os.environ)
-    os.environ.pop("TYPESAFE_API_KEY", None)
+    os.environ.pop("OPENROUTER_API_KEY", None)
     os.environ.pop("OPENROUTER_API_KEY", None)
     try:
         module = load_module()
@@ -459,7 +459,7 @@ def test_cli_subprocess_integration():
         env = {
             **os.environ,
             "JEV_BIN": str(stub_jev),
-            "TYPESAFE_API_KEY": "mock-key",
+            "OPENROUTER_API_KEY": "mock-key",
         }
 
         # 1. Successful implements verdict

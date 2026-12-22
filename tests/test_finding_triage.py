@@ -19,7 +19,7 @@ atexit.register(shutil.rmtree, TMP, True)
 
 # JEV resolves at import, so JEV_BIN must point at the stub before the import below.
 os.environ["JEV_BIN"] = str(TMP / "jev")
-os.environ["TYPESAFE_API_KEY"] = "k"
+os.environ["OPENROUTER_API_KEY"] = "k"
 sys.path.insert(0, str(ROOT))
 
 import calibrate_findings as cal  # noqa: E402
