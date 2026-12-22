@@ -1,22 +1,20 @@
 const SECRET_COMMAND =
-  /(?:^|[\s|;&'"(`/])(?:printenv|env|sshpass)(?![\w./=-])|(?:^|[|;&'"]\s*)(?:export|set|declare)\s*(?:$|[|;&'"])|(?:^|[|;&'"]\s*)(?:export|declare|typeset)\s+-[a-z]*p\b|\.env\b|\/environ\b|(?:^|[^a-z])(?:secrets?|credentials?|password|token|keychain|netrc|id_(?:rsa|dsa|ecdsa|ed25519)|private[_-]?key)(?:$|[^a-z])/i;
+  /(?:^|[\s|;&'"(`/])(?:printenv|env|sshpass)(?![\w./=-])|(?:^|[|;&'"]\s*)(?:export|set|declare)\s*(?:$|[|;&'"])|(?:^|[|;&'"]\s*)(?:export|declare|typeset)\s+-[a-z]*p\b|\.env\b|\/environ\b|(?:^|[\s|;&'"(`/])ps[ \t][^|;&\n]{0,64}?(?<=[ \t])[auxwfhlj]{0,8}e[auxwfhlj]{0,8}(?![\w./=-])|(?:^|[^a-z])(?:secrets?|credentials?|password|token|keychain|netrc|id_(?:rsa|dsa|ecdsa|ed25519)|private[_-]?key)(?:$|[^a-z])/i;
 
 // `ps` prints every process's environment when an option group without a dash holds `e`: `ps e`, `ps axeo pid`,
-// `ps -o pid,comm e`. A group is a letters-only word that is not the value of the option before it. A word that only
-// looks like one (`ps axo exe`, `docker compose ps cache`) is a false hit, which skips one pruning.
+// `ps -o pid,comm e`. SECRET_COMMAND's `ps` pattern sees only short groups near the start, so this looks at every word.
+// It does not work out which words are an option's value: a parser that guesses that differently from `ps` lets a
+// command through. So a value that reads like a group (`ps -u peter`, `docker compose ps cache`) is a false hit, which
+// skips one pruning.
 const PS = /(?:^|[\s|;&'"(`/])ps[ \t]+([^|;&\n]*)/g;
 // The letters procps reads as options without a dash, so a service name (`docker compose ps redis`) is not a group.
 const PS_GROUP = /^[acefghjklmnoprstuvwxALMNOSTUVXZ]+$/;
-const PS_TAKES_VALUE =
-  /^(?:-[A-Za-z]*[CGgOopqstUuk]|--(?:sort|format|pid|ppid|quick-pid|sid|tty|user|User|group|Group|cols|columns|lines|rows|width)|[A-Za-z]*[OoptUk])$/;
 
 function psShowsEnvironment(command: string): boolean {
   for (const [, args] of command.matchAll(PS)) {
-    let isValue = false;
-    for (const word of args!.split(/[\s'"()`<>]+/)) {
-      if (!word) continue;
-      if (!isValue && word.includes('e') && PS_GROUP.test(word)) return true;
-      isValue = !isValue && PS_TAKES_VALUE.test(word);
+    // A backslash is shell quoting (`sh -c \"ps e\"`), never part of an option.
+    for (const word of args!.replace(/\\/g, '').split(/[\s'"()`<>]+/)) {
+      if (word.includes('e') && PS_GROUP.test(word)) return true;
     }
   }
   return false;
