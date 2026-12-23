@@ -2,7 +2,7 @@
   "files": {
     "SKILL.md": {
       "mode": "100644",
-      "sha256": "86b9c061fce3f67be98ad5e34fb55aa2bce8b14ea9d6fbaa9fd2f4579013b419"
+      "sha256": "210fc9b86a86de9be139ace09431df9cec01a083a41e6e4554489ffa0c85b032"
     },
     "evals/.gitignore": {
       "mode": "100644",
@@ -78,15 +78,19 @@
     },
     "hooks/README.md": {
       "mode": "100644",
-      "sha256": "96dece9e4f1d774c821806a7dfa5f8d9d6c524d6a6dd2255ed09177bf36287db"
+      "sha256": "af8f3b759c327480ae7db86ecd046daa143f10169593039c151968ba97e50daf"
     },
     "hooks/jev_route.py": {
       "mode": "100755",
-      "sha256": "7bbe79d9d390b9e0cd266d9cb113e14abaffc6dde1867d4edd5f143c1dcf138e"
+      "sha256": "20c0aa1fc7d6a9ecd4fb61106a70a88ed8cce914294f05e685f499adda525474"
     },
     "hooks/questions.json": {
       "mode": "100644",
       "sha256": "ba578eafc8161842ca0713babb10ec7f5ed3c51a70dddd3a70dcb96abc445dec"
+    },
+    "hooks/test_jev_route.py": {
+      "mode": "100644",
+      "sha256": "d1073522f6e58d5758ab9acbc2e48e5d5710d38db962e338728ce3459c330c3a"
     },
     "references/agent-orchestration.md": {
       "mode": "100644",
@@ -110,9 +114,9 @@
     }
   },
   "source": {
-    "commit": "b5324bdaf892084fb8600f0991bfbb9ee7b7499f",
+    "commit": "f62aab8cc2eea3fbbcbd3ff7c586b596afc3ea97",
     "path": "skills/workflow-router",
     "repo": "z0rd0n88/my-skills",
-    "tree": "c2e1a21ba06d25ec566ae6a48229c3ae9cec807b"
+    "tree": "d8ab983d5f1728ad2016a2ced9531d86402d2205"
   }
 }
