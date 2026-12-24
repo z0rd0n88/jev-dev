@@ -133,6 +133,13 @@ def check_hook_log() -> None:
                 '<artifact-view-context artifact="a1">\nThe user is viewing page 3 of the report.\n</artifact-view-context>\nfix it': "short",
                 '<system-reminder source="app">\nYou are in a worktree.\n</system-reminder>\nYes, merge': "short",
                 '<in-app-browser-context source="x">\nThe open tab is a dashboard.\n</in-app-browser-context>\nok': "short",
+                # A voice call: Claude's own lines are not the user's, and neither is the wrapper sentence.
+                "Claude (voice): PR 38 is merged.\nClaude (voice): Find why this test fails in utils.py": "short",
+                "Claude (voice): Find why this test fails in utils.py\nUser (voice): Okay.": "short",
+                "Spoken on a voice call, by a caller who may not know of the latest messages above: Yes.": "short",
+                # Written by a session or a tool, not typed.
+                "Background (from the session that started this one):\nFind why this test fails.\n\nTask:\nFix it.": "not_typed",
+                "You are generating pull request details.\nReturn ONLY compact JSON. Find why this test fails.": "not_typed",
             }
             for prompt, reason in skipped.items():
                 assert run_hook(prompt) == "", prompt
@@ -160,7 +167,23 @@ def check_hook_log() -> None:
             assert "HOSTTEXT" not in sent and json.dumps(typed)[1:-1] in sent, sent
             last = json.loads(log.read_text().splitlines()[-1])
             assert last["prompt"] == typed and last["typed_chars"] == len(typed), last
-            assert last["session_id"] == "s1" and last["hook_rule"] == 2, last
+            assert last["session_id"] == "s1" and last["hook_rule"] == 3, last
+            # On a voice call Jev and the log get what the caller said: no wrapper sentence, none of Claude's lines.
+            said = "Find why this test fails in utils.py"
+            spoken = "Spoken on a voice call, by a caller who may not know of the latest messages above: "
+            for prompt, typed in {
+                spoken + said: said,
+                f"{spoken}{said}\n\n\n{spoken}Then fix it.": f"{said}\n\n\nThen fix it.",
+                f"Claude (voice): HOSTTEXT one.\nUser (voice): {said}\nClaude (voice): HOSTTEXT two.": said,
+                f"User (voice): Yeah.\nClaude (voice): HOSTTEXT\nUser (voice): {said}": f"Yeah.\n{said}",
+                f"{said}\nClaude (voice): HOSTTEXT": said,  # text above the first speaker line is the user's
+            }.items():
+                calls = len(MockJev.calls)
+                assert "superpowers:systematic-debugging" in run_hook(prompt), prompt
+                sent = json.dumps(MockJev.calls[calls:])
+                assert "HOSTTEXT" not in sent and "Spoken on a voice call" not in sent, sent
+                last = json.loads(log.read_text().splitlines()[-1])
+                assert last["prompt"] == typed and last["typed_chars"] == len(typed), (prompt, last)
             # A tag the user mentions is theirs, even with a real block after it.
             for typed in (
                 "Find why <system-reminder> is kept but </system-reminder> is not",

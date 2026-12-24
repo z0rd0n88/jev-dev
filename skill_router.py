@@ -46,7 +46,19 @@ HOOK_MIN_PROMPT_CHARS = 20
 HOOK_SLASH_COMMAND = re.compile(
     r"/(?!(?:bin|boot|dev|etc|home|lib(?:32|64)?|media|mnt|opt|proc|root|sbin|snap|srv|sys|tmp|usr|var)[:.]*(?:\s|$)|[\w:-]*\.\w)[\w:.-]+(?:\s|$)"
 )
-HOOK_NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message", "<side-sessions-event")
+HOOK_NOT_TYPED = (
+    "<agent-message",
+    "<task-notification",
+    "<cross-session-message",
+    "<side-sessions-event",
+    # The brief a session writes to start another one, and a tool's own request for pull request text.
+    "Background (from the session that started this one):",
+    "You are generating pull request details.",
+)
+# A voice call. The host wraps what the caller said, and also sends the call's transcript, one speaker per line,
+# with Claude's own lines in it. Only the caller's words are typed text.
+HOOK_SPOKEN = re.compile(r"^Spoken on a voice call[^:\n]*: ?", re.M)
+HOOK_VOICE_LINE = re.compile(r"^(Claude|User) \(voice\): ?", re.M)
 # Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
 # A real block opens with its tag alone on a line, so a tag the user mentions stays. A whole block the user pastes
 # looks the same as a real one and is removed.
@@ -57,8 +69,9 @@ HOOK_WRAPPER = re.compile(
     re.S | re.M,
 )
 # In every log row. Raise it when the hook routes different prompts or sends different text. Rows without it are older:
-# every prompt was routed until 2026-12-14T07:29:32Z, then PR 91's skip rule applied.
-HOOK_RULE = 2
+# every prompt was routed until 2026-12-14T07:29:32Z, then PR 91's skip rule applied. Rule 2 still sent Claude's
+# lines of a voice call to Jev and routed session briefs; rule 3 does neither.
+HOOK_RULE = 3
 WIDE_LIMIT = 60
 SHORTLIST = 3
 SHARD_SIZE = 255
@@ -1135,8 +1148,17 @@ def hook_row(host: str, router: str, roster_mode: str, typed: str, session_id: s
 
 
 def typed_text(prompt: str) -> str:
-    """The prompt without the text its host wrapped around it."""
-    return HOOK_WRAPPER.sub("", prompt).strip()
+    """The prompt without the text its host wrapped around it, and without Claude's lines of a voice call."""
+    text = HOOK_SPOKEN.sub("", HOOK_WRAPPER.sub("", prompt))
+    if not HOOK_VOICE_LINE.search(text):
+        return text.strip()
+    kept, speaker = [], "User"  # text above the first speaker line is the user's
+    for line in text.splitlines():
+        if match := HOOK_VOICE_LINE.match(line):
+            speaker, line = match.group(1), line[match.end() :]
+        if speaker == "User":
+            kept.append(line)
+    return "\n".join(kept).strip()
 
 
 def hook_skip_reason(typed: str) -> str | None:
