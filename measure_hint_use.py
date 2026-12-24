@@ -137,7 +137,7 @@ def kind_of(prompt: str) -> str:
     typed = typed_text(prompt)
     for tag in HOOK_NOT_TYPED:
         if typed.startswith(tag):
-            return tag[1:]
+            return tag.lstrip("<")
     if typed.startswith("Rank jobs."):
         return "scripted 'Rank jobs.'"
     if HOOK_SLASH_COMMAND.match(typed):
