@@ -266,7 +266,7 @@ def _graded(fid: str, p: float, verdict: str = "CONFIRMED") -> dict:
 
 
 def test_report_keeps_refuted_rows_out_of_the_duplicate_gate_numbers() -> None:
-    labels = {(1, 2): {"A": {"duplicate": True, "follow_on": False}, "B": {"duplicate": False, "follow_on": True}, "R": {"duplicate": False, "follow_on": False}}}
+    labels = {(cal.FIRST_REPO, 1, 2): {"A": {"duplicate": True, "follow_on": False}, "B": {"duplicate": False, "follow_on": True}, "R": {"duplicate": False, "follow_on": False}}}
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         cal.report([_graded("A", 0.6), _graded("B", 0.2), _graded("R", 0.9, "REFUTED")], labels, 0, 0.0, 0, "test")
@@ -274,6 +274,78 @@ def test_report_keeps_refuted_rows_out_of_the_duplicate_gate_numbers() -> None:
     assert "at 0.5: n=2 tp=1 fp=0 fn=0 tn=1" in text, text
     assert "rank: 1 of 1 (duplicate, other) pairs" in text, text
     assert "R=0.90[R]" in text, text
+    assert "unsure" not in text, text
+
+
+def test_report_shows_the_duplicate_numbers_without_unsure_labels() -> None:
+    labels = {(cal.FIRST_REPO, 1, 2): {"A": {"duplicate": True, "follow_on": False}, "B": {"duplicate": True, "follow_on": False, "unsure": True}}}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        cal.report([_graded("A", 0.6), _graded("B", 0.2)], labels, 0, 0.0, 0, "test")
+    assert "at 0.5 without the 1 rows labelled unsure: n=1 tp=1 fp=0 fn=0 tn=0" in buf.getvalue(), buf.getvalue()
+
+
+def test_parses_multi_agent_review_bold_ids_and_table_without_ids() -> None:
+    text = "\n".join((
+        "# Multi-Agent Review: PR #9", "", "## Critical Findings", "None.", "", "## High Findings", "", "### Theme: leaks", "",
+        "**H1. A value swallows `&&`**", "- **Location:** `a.py:3-5`, `b.py:9`", "- **Description:** Hides the next command.", "  - `x**y`", "- **Suggested fix:** Stop at `&`.", "",
+        "**H-2. The gate stalls** (prior C2 reopened)", "- **Location:** `a.py:8`", "",
+        "## Medium and Low Findings", "", "| Severity | Title | Location | Reviewer(s) | One-line description |", "|---|---|---|---|---|",
+        r"| MEDIUM | Bare `\|\|` is hidden | `c.py:7` | code-reviewer | `a\|\|b` loses `b` |", "| MEDIUM | Second | `c.py:8` | x | d |", "| LOW | Third | README | x | mean |d| is 2 |",
+        "", "## Coverage Report", "**H3. not a finding here**"))
+    fs = ft.parse_report(text)
+    assert [(f["id"], f["severity"], f["title"]) for f in fs] == [
+        ("H1", "HIGH", "A value swallows `&&`"), ("H-2", "HIGH", "The gate stalls (prior C2 reopened)"),
+        ("M1", "MEDIUM", "Bare `||` is hidden"), ("M2", "MEDIUM", "Second"), ("L1", "LOW", "Third")], fs
+    assert fs[0]["locations"] == [("a.py", 3, 5), ("b.py", 9, 9)] and fs[0]["failure"] == "Hides the next command." and fs[0]["fix"] == "Stop at `&`."
+    assert fs[2]["where"] == "`c.py:7`" and fs[2]["failure"] == "`a||b` loses `b`" and fs[4]["failure"] == "mean | d | is 2"
+
+
+def test_reads_the_commit_a_review_covered() -> None:
+    assert cf.reviewed_sha("# Multi-Agent Review: PR #58: x \u2014 delta b41926c4..27b8fd8 (second pass)\nat `b41926c4`") == "27b8fd8"
+    assert cf.reviewed_sha("# Multi-Agent Review: PR #63: x\n\nSix reviewers (five) reviewed PR 63 at 6aa46ff with") == "6aa46ff"
+    assert cf.reviewed_sha("Six reviewers read PR 63 at 0558fee and reproduced") == "0558fee"
+    assert cf.reviewed_sha("reviewed at `5f9d7e3`") == "5f9d7e3"
+    assert cf.reviewed_sha("no commit named") is None
+
+
+def test_merged_prs_reads_rest_and_skips_closed_unmerged() -> None:
+    pull = lambda n, merged: {"number": n, "title": f"t{n}", "merged_at": merged, "head": {"sha": f"head{n}"}}  # noqa: E731
+    seen = []
+
+    def fake(*args: str) -> str:
+        seen.append(args)
+        return json.dumps([{"sha": "c1"}] if "/commits?" in args[-1] else [pull(3, None), pull(2, "2026-01-02T00:00:00Z"), pull(1, "2026-01-01T00:00:00Z")])
+
+    real, cf.sh = cf.sh, fake
+    try:
+        assert cf.merged_prs("o/r", 1, []) == [{"number": 2, "title": "t2", "mergedAt": "2026-01-02T00:00:00Z", "headRefOid": "head2", "commits": [{"oid": "c1"}]}]
+        assert [p["number"] for p in cf.merged_prs("o/r", 5, [])] == [2, 1]  # fewer merged PRs than asked for
+    finally:
+        cf.sh = real
+    assert all(a[:2] == ("gh", "api") for a in seen), seen
+
+
+def test_labels_are_keyed_by_repo_and_pinned_to_a_title() -> None:
+    row = {**_graded("A", 0.6), "repo": "o/r", "title": "same"}
+    lab = {"duplicate": True, "follow_on": False, "title": "same"}
+    assert cal.label_of(row, {("o/r", 1, 2): {"A": lab}}) == lab
+    assert cal.label_of(row, {(cal.FIRST_REPO, 1, 2): {"A": lab}}) is None  # PR 1 of another repo
+    try:
+        cal.label_of({**row, "title": "moved"}, {("o/r", 1, 2): {"A": lab}})
+        raise AssertionError("a label for another title should be refused")
+    except ValueError as e:
+        assert "for another finding" in str(e)
+
+
+def test_label_files_name_a_prior_only_on_a_repeat_or_follow_on() -> None:
+    labels = cal.load_labels()
+    assert (cal.FIRST_REPO, 1065, 2) in labels
+    for key, rows in labels.items():
+        for fid, r in rows.items():
+            assert not (r["duplicate"] and r["follow_on"]), (key, fid)
+            if key[0] != cal.FIRST_REPO:
+                assert r["title"] and bool(r["prior"]) == (r["duplicate"] or r["follow_on"]), (key, fid)
 
 
 def test_duplicate_question_covers_additional_sites_and_excludes_follow_ons() -> None:

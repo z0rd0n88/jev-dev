@@ -36,7 +36,8 @@ ATTR_LINE = re.compile(r"^\s*- \*{0,2}(?:Where|Failure path)\*{0,2}:", re.M)  # 
 
 def report_shaped(text: str) -> bool:
     return bool(REPORT_HEAD.search(text)) or len(FIXER_LINE.findall(text)) >= 2 or (len(SHAPED.findall(text)) >= 3 and bool(ATTR_LINE.search(text)))
-REVIEWED_SHA = re.compile(r"(?:reviewed at|Reviewed HEAD \||fix commit|at) `([0-9a-f]{7,40})`")
+DELTA_SHA = re.compile(r"\A# .*\bdelta `?[0-9a-f]{7,40}`?\.\.`?([0-9a-f]{7,40})")  # a later pass names its range in the title
+REVIEWED_SHA = re.compile(r"(?:reviewed at|Reviewed HEAD \||fix commit|at) `([0-9a-f]{7,40})`|\b(?:reviewed|read) PR #?\d+ at ([0-9a-f]{7,40})\b")
 TRANSCRIPT_GLOB = os.path.expanduser("~/.claude/projects/*{slug}*/*.jsonl")
 CODEX_GLOB = os.path.expanduser("~/.codex/sessions/**/*.jsonl")
 REVIEW_DIRS = ("docs/reviews", ".claude/reviews")  # where the review skills save their records
@@ -79,16 +80,28 @@ def raw_name(slug: str, n: int, kind: str) -> Path:
 
 def merged_prs(slug: str, limit: int, only: list[int]) -> list[dict]:
     """The PR set is always fetched live; only per-PR detail is cached (keyed by repo so two repos never share PR N)."""
-    fields = "number,title,mergedAt,headRefOid,headRefName,mergeCommit,commits"
     if only:
-        return [json.loads(cached(raw_name(slug, n, "view"), lambda n=n: sh("gh", "pr", "view", str(n), "--repo", slug, "--json", fields))) for n in only]
-    return json.loads(sh("gh", "pr", "list", "--repo", slug, "--state", "merged", "--limit", str(limit), "--json", fields))
+        return [json.loads(cached(raw_name(slug, n, "view"), lambda n=n: json.dumps(pr_detail(slug, json.loads(sh("gh", "api", f"repos/{slug}/pulls/{n}")))))) for n in only]
+    merged, page = [], 1
+    while len(merged) < limit:
+        prs = json.loads(sh("gh", "api", f"repos/{slug}/pulls?state=closed&per_page=100&page={page}"))
+        merged += [p for p in prs if p["merged_at"]]
+        if len(prs) < 100:
+            break
+        page += 1
+    return [pr_detail(slug, p) for p in merged[:limit]]
+
+
+def pr_detail(slug: str, p: dict) -> dict:
+    """One PR in the shape the corpus uses. REST only: `gh pr` needs GraphQL, which a cloud session refuses."""
+    commits = json.loads(sh("gh", "api", f"repos/{slug}/pulls/{p['number']}/commits?per_page=100"))
+    return {"number": p["number"], "title": p["title"], "mergedAt": p["merged_at"], "headRefOid": p["head"]["sha"], "commits": [{"oid": c["sha"]} for c in commits]}
 
 
 def pr_comments(slug: str, n: int) -> list[dict]:
     """Issue comments, review bodies and review-thread comments, oldest first."""
     out = []
-    for kind, route in (("issue", f"issues/{n}/comments"), ("review", f"pulls/{n}/reviews"), ("thread", f"pulls/{n}/comments")):
+    for kind, route in (("issue", f"issues/{n}/comments?per_page=100"), ("review", f"pulls/{n}/reviews?per_page=100"), ("thread", f"pulls/{n}/comments?per_page=100")):
         text = cached(raw_name(slug, n, kind), lambda route=route: sh("gh", "api", "--paginate", f"repos/{slug}/{route}"))
         for c in json.loads(text):
             if c.get("body"):
@@ -188,7 +201,12 @@ def tool_of(body: str) -> str | None:
     return "reviewer-output" if report_shaped(body) else None
 
 
-def build(pr: dict, sources: list[dict]) -> dict:
+def reviewed_sha(body: str) -> str | None:
+    m = DELTA_SHA.search(body) or REVIEWED_SHA.search(body)
+    return next(g for g in m.groups() if g) if m else None
+
+
+def build(pr: dict, sources: list[dict], slug: str) -> dict:
     """Order the PR's reports into rounds, join finding-fixer rulings, and mark next-round restatements."""
     reports, fixers = [], []
     for s in sources:
@@ -199,8 +217,9 @@ def build(pr: dict, sources: list[dict]) -> dict:
             fixers.append({**s, "rulings": parse_fixer_report(s["body"])})
             continue
         findings = parse_report(s["body"])
-        sha = REVIEWED_SHA.search(s["body"])
-        reports.append({**s, "tool": tool, "sha": sha.group(1) if sha else pr["headRefOid"], "findings": findings})
+        if s["body"].rstrip().endswith("[REDACTED]"):  # a quoted BEGIN PRIVATE KEY with no END hides everything after it
+            print(f"CUT SHORT: PR {pr['number']} {s['kind']}:{s.get('ref', s['author'])} {s['ts']} ends in a redaction; {len(findings)} findings parsed before it", file=sys.stderr)
+        reports.append({**s, "tool": tool, "sha": reviewed_sha(s["body"]) or pr["headRefOid"], "findings": findings})
     reports.sort(key=lambda r: r["ts"] or "")
     rounds = []
     for r in reports:  # a PR comment that repeats a saved or transcript report is the same round
@@ -221,6 +240,7 @@ def build(pr: dict, sources: list[dict]) -> dict:
         for f in r["findings"]:
             ruling = next((fx["rulings"][f["id"]] for fx in fixers if f["id"] in fx["rulings"] and (fx["ts"] or "") >= (r["ts"] or "")), None)
             rows.append({
+                "repo": slug,
                 "pr": pr["number"],
                 "round": k + 1,
                 "tool": r["tool"],
@@ -260,7 +280,7 @@ def main() -> int:
         for pr in prs:
             n = pr["number"]
             sources = pr_comments(a.repo_slug, n) + docs_reviews(Path(a.checkout), n) + from_transcripts.get(n, [])
-            b = build(pr, sources)
+            b = build(pr, sources, a.repo_slug)
             for row in b["rows"]:
                 fh.write(json.dumps(row) + "\n")
             verdicts = sum(1 for r in b["rows"] if r["verdict"] in ("DEMOTED", "REFUTED") or r["skeptic"] or r["fixer"])

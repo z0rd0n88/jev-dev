@@ -5,7 +5,7 @@
     python3 calibrate_findings.py --from-graded                       # re-cut the report, no Jev calls (--pr filters --out, the full file by default)
 
 Truth:
-  duplicate   = hand label from tests/fixtures/findings/labels-pr<N>-r<K>.json when the row has one (same defect as a
+  duplicate   = hand label from tests/fixtures/findings/labels-*pr<N>-r<K>.json when the row has one (same defect as a
                 prior-round finding, at the same or additional sites with the same cause, the Jev question's own definition); else the
                 proxy: title matches a prior-round title at ratio >= 0.6. follow_on (new defect about a prior subject)
                 is a separate label and is never counted as duplicate. Refuted rows would never reach a duplicate gate,
@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import glob
+import hashlib
 import json
 import os
 import re
@@ -31,22 +32,27 @@ from pathlib import Path
 import finding_triage as ft
 
 ROOT = Path(__file__).resolve().parent
-LABELS_GLOB = str(ROOT / "tests/fixtures/findings/labels-pr*-r*.json")
+LABELS_GLOB = str(ROOT / "tests/fixtures/findings/labels-*.json")
+FIRST_REPO = "VistaMarkets/VistaMobileBE"  # rows and labels written before the repo field
 DEFAULT_OUT = str(ROOT / ".local/calibration.jsonl")
 PRE_EXISTING_WORDS = re.compile(r"already exists on main|pre-?existing|same shape already|not new|predates|repeat of an existing|existing pattern", re.I)
+QUESTIONS_SHA = hashlib.sha256(json.dumps([ft.FINDING_QUESTIONS, ft.ROUND_QUESTIONS], sort_keys=True).encode()).hexdigest()[:12]  # which wording produced a row's scores
 INTRODUCED_AT = 1 - ft.PRE_EXISTING_AT  # a finding is called introduced unless Jev is this sure it is not
 
 
-def load_labels() -> dict[tuple[int, int], dict]:
+def load_labels() -> dict[tuple[str, int, int], dict]:
     out = {}
     for p in sorted(glob.glob(LABELS_GLOB)):
         d = json.loads(Path(p).read_text())
-        out[(d["pr"], d["round"])] = d["rows"]
+        out[(d.get("repo", FIRST_REPO), d["pr"], d["round"])] = d["rows"]
     return out
 
 
 def label_of(g: dict, labels: dict) -> dict | None:
-    return labels.get((g["pr"], g["round"]), {}).get(g["id"])
+    lab = labels.get((g.get("repo", FIRST_REPO), g["pr"], g["round"]), {}).get(g["id"])
+    if lab and lab.get("title", g["title"]) != g["title"]:  # ids are positions in a report, so a parser change can shift them
+        raise ValueError(f"label for PR {g['pr']} round {g['round']} {g['id']} is for another finding: {lab['title']!r}, not {g['title']!r}")
+    return lab
 
 
 def proxy_duplicate(g: dict) -> bool:
@@ -96,6 +102,7 @@ def grade(rows: list[dict], checkout: Path, model: str | None, out: Path) -> tup
             res = ft.grade_round(fs, fs[0]["prior_round"], repo=checkout, sha=fs[0]["reviewed_sha"], pr_commits=set(fs[0]["pr_commits"]), at=at, model=model)
             calls, usd, tokens = calls + res["calls"], usd + res["estimated_usd"], tokens + res["input_tokens"]
             for g in res["findings"]:
+                g["questions_sha"] = QUESTIONS_SHA
                 g["round_same_p"], g["round_converged"], g["round_keystone"] = res["same_as_previous_p"], res["converged"], res["keystone"]
                 graded_rows.append(g)
                 fh.write(json.dumps(g) + "\n")
@@ -121,6 +128,9 @@ def report(graded_rows: list[dict], labels: dict, calls: int, usd: float, tokens
     print(f"- duplicate_of_prior_round at {ft.DUPLICATE_AT} (rows with a prior round, {len(refuted)} refuted rows excluded; {len(labelled)} of {len(gate_rows)} hand-labelled, the rest by title proxy): {prf([(g['duplicate'], truth_duplicate(g, labels)) for g in gate_rows])}")
     for t in (0.3, 0.4, 0.5, 0.6, 0.7):
         print(f"  - at {t}: {prf([(g['duplicate_p'] >= t, truth_duplicate(g, labels)) for g in gate_rows])}")
+    sure = [g for g in gate_rows if not (label_of(g, labels) or {}).get("unsure")]
+    if len(sure) < len(gate_rows):
+        print(f"  - at 0.5 without the {len(gate_rows) - len(sure)} rows labelled unsure: {prf([(g['duplicate_p'] >= 0.5, truth_duplicate(g, labels)) for g in sure])}")
     pos, neg = [g["duplicate_p"] for g in gate_rows if truth_duplicate(g, labels)], [g["duplicate_p"] for g in gate_rows if not truth_duplicate(g, labels)]
     print(f"  - rank: {sum(p > n for p in pos for n in neg)} of {len(pos) * len(neg)} (duplicate, other) pairs have the duplicate scored higher")
     if labelled:

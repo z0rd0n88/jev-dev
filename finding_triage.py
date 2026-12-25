@@ -97,8 +97,12 @@ BUCKET = re.compile(r"^#{2,3} (Critical|High|Medium|Low) Findings\b", re.I)
 IDHEAD = re.compile(rf"^#{{3,4}} ([A-Z]+\d*-?\d+) [—–-] (.*?)(?: \[{SEV}\])?\s*$")
 # `| L1 | finding | fix |`  (vista-dw-review table) and `| F3 | HIGH | title | ... |`
 TABLE = re.compile(r"^\| *([A-Z]+-?\d+) *\| *(.*?) *\|(.*)$")
+# `**H1. title**` or `**H-1. title** (prior C2 reopened)` under a severity bucket  (current Multi-Agent Review reports)
+BOLDID = re.compile(r"^\*\*([A-Z]+-?\d+)\. (.+)\*\*\s*(\(.*\))?\s*$")
 # `| MEDIUM | **CRYPTO-1 — title** | location | reviewer | description |`  (Multi-Agent Review medium/low table)
 SEVTABLE = re.compile(rf"^\| *{SEV} *\| *\*\*([A-Z]+\d*-?\d+)(?: / [A-Z]+-?\d+)* [—–-] (.*?)\*\* *\| *(.*?) *\| *(.*?) *\| *(.*?) *\|?\s*$")
+# `| MEDIUM | title | location | reviewers | description |`  (the same table without ids; cells escape a pipe as `\|`)
+SEVROW = re.compile(rf"^\| *{SEV} *\|(.*)\|\s*$")
 # `- ~~title~~ — reason`  (refuted bullets)
 STRUCK = re.compile(r"^- ~~(.*?)~~\s*[—–-]?\s*(.*)$")
 # `- **F2's claim that ...** (lane): reason`  (refuted bullets in saved dw-review reports)
@@ -132,6 +136,11 @@ def parse_report(text: str, prefix: str = "F") -> list[dict]:
         if m and (bucket_sev or m.group(3)):
             fid, title, sev = m.groups()
             current = _new(findings, prefix, sev or bucket_sev, title, verdict_ctx or "CONFIRMED", fid)
+            continue
+        m = BOLDID.match(line)
+        if m and bucket_sev:
+            fid, title, note = m.groups()
+            current = _new(findings, prefix, bucket_sev, f"{title} {note or ''}", verdict_ctx or "CONFIRMED", fid)
             continue
         if line.startswith("#") and not HEADING.match(line):
             verdict_ctx = section_verdict(line)
@@ -172,6 +181,16 @@ def parse_report(text: str, prefix: str = "F") -> list[dict]:
             current["where"] = where
             current["locations"] = [(p, int(a), int(b or a)) for p, a, b in WHERE.findall(where)]
             current["failure"] = desc
+            continue
+        m = SEVROW.match(line)
+        cells = [c.strip().replace(r"\|", "|") for c in re.split(r"(?<!\\)\|", m.group(2))] if m else []
+        if len(cells) >= 4:  # a description may hold a pipe the author did not escape
+            sev, (title, where, _reviewer, *desc) = m.group(1), cells
+            nth = sum(1 for f in findings if re.fullmatch(rf"{sev[0]}\d+", f["id"])) + 1
+            current = _new(findings, prefix, sev, title, verdict_ctx or "CONFIRMED", f"{sev[0]}{nth}")
+            current["where"] = where
+            current["locations"] = [(p, int(a), int(b or a)) for p, a, b in WHERE.findall(where)]
+            current["failure"] = " | ".join(desc)
             continue
         m = TABLE.match(line)
         if m and table_sev and not m.group(1).startswith("-"):

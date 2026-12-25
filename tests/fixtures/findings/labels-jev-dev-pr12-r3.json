@@ -1,0 +1,13 @@
+{
+  "repo": "z0rd0n88/jev-dev",
+  "pr": 12,
+  "round": 3,
+  "note": "Hand labels for a later Multi-Agent Review round, written before any Jev score existed for these rows. duplicate = same defect as a prior-round finding, at the same or additional sites with the same cause, so a fix that left part of a defect open counts. follow_on = a new defect about a prior subject: one the fix created, or a missing or weak test for it. Neither = no parsed prior-round finding describes it. unsure = a second annotator could fairly disagree. title pins the label to its finding. One annotator (Claude, 2026-12-22), from the title, location and first line of each finding and of the prior round. Rounds two and three of this PR are cut short by redaction (a quoted private-key header), so later findings of both rounds are absent.",
+  "rows": {
+    "H1": {"duplicate": true, "follow_on": false, "prior": "H2", "unsure": false, "title": "The H2 fix is partial: a bare value still swallows `&&`, `||`, `|` (and `&`, `}`, `>`, backtick, `[`, `]`), hiding the next statement from the judge while `redacted` reads 1", "reason": "a bare value still hides the next statement"},
+    "H2": {"duplicate": false, "follow_on": true, "prior": "H2", "unsure": false, "title": "The `;,()` stop set regresses the shared redactor: a bare secret containing `;`, `,`, `(` or `)` now leaks its tail, and `redact_count` reports it as fully hidden", "reason": "the new stop set leaks the tail of a secret"},
+    "H3": {"duplicate": false, "follow_on": false, "prior": null, "unsure": false, "title": "The F2 \"never cross a newline\" change regressed YAML/continuation secrets: `[REDACTED]  hunter2` was redacted at base and now reaches the provider intact, through every consumer of the shared list", "reason": "newline regression from an earlier fix; no parsed prior describes it"},
+    "H4": {"duplicate": false, "follow_on": false, "prior": null, "unsure": false, "title": "Quoted config keys with a prefix before the keyword are not redacted at all (`redacted=0`)", "reason": "prefixed JSON keys; no parsed prior describes it"},
+    "H5": {"duplicate": false, "follow_on": false, "prior": null, "unsure": false, "title": "Private keys in the two most common diff shapes — indented bodies and JSON-escaped `\\n` keys — leak whole with `redacted=0`", "reason": "indented and escaped private keys; no parsed prior describes it"}
+  }
+}

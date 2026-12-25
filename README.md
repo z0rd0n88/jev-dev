@@ -312,7 +312,7 @@ python3 corpus_findings.py --pr 1110             # one PR
 
 Other flags: `--repo-slug` (default `VistaMarkets/VistaMobileBE`), `--checkout` (default `~/VistaMobileBE`), `--out` (default `.local/findings-corpus.jsonl`), `--no-transcripts`, and `--refresh` (refetch cached PR data).
 
-`calibrate_findings.py` replays the corpus through `finding_triage` and reports how Jev's labels agree with the record: hand labels from `tests/fixtures/findings/labels-pr<N>-r<K>.json` where a row has one, else a title-match proxy, plus blame.
+`calibrate_findings.py` replays the corpus through `finding_triage` and reports how Jev's labels agree with the record: hand labels from `tests/fixtures/findings/labels-*pr<N>-r<K>.json` (keyed by repo, PR and round) where a row has one, else a title-match proxy, plus blame.
 
 ```bash
 bash with_jev_key.sh python3 calibrate_findings.py            # every row in .local/findings-corpus.jsonl
@@ -320,7 +320,7 @@ bash with_jev_key.sh python3 calibrate_findings.py --pr 1110  # one PR, written 
 python3 calibrate_findings.py --from-graded                   # re-cut the report from --out, no Jev calls
 ```
 
-Other flags: `--corpus`, `--checkout`, `--model`, and `--out` (default `.local/calibration.jsonl`). The results are in `docs/reports/2026-10-31-finding-triage-calibration.md`.
+Other flags: `--corpus`, `--checkout`, `--model`, and `--out` (default `.local/calibration.jsonl`). The results are in `docs/reports/2026-10-31-finding-triage-calibration.md`. A second labeled set, from this repo's own PRs, is described in `docs/reports/2026-12-22-finding-triage-repeat-labels.md` and is not graded yet.
 
 ```bash
 python3 tests/test_finding_triage.py
@@ -467,6 +467,6 @@ python3 tests/test_<name>.py     # one test file
 - `docs/agents/`: issue tracker, triage-label, and domain-doc conventions that `AGENTS.md` points to.
 - `docs/audit/`: the 2026-10-30 VistaMobileBE Jev usage audit.
 - `docs/ideas/`: idea notes, feature opportunities, and the smart-reader postmortem. Its AST-slicing recommendation is superseded: whole-file questions (`ask_jev_files.py`) replaced `ast_symbol_ranker.py`, which was removed.
-- `docs/reports/`: the finding-triage calibration report.
+- `docs/reports/`: the finding-triage calibration report and the second labeled set.
 - `docs/specs/`: `jev-patterns-library.md` (the design of `jev_patterns.py`) and `ten-levels-port.md`.
 - `docs/superpowers/plans/`: the audit-fixes plan.
