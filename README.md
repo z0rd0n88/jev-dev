@@ -118,7 +118,7 @@ python3 tests/test_router.py
 
 - a category, plus optional `also` categories;
 - an `action`: `prompt`, `session` or `agent`;
-- an `invoke` value: `user` marks skills that must not self-trigger, `internal` marks subagents spawned by another skill, and `"off"` mirrors `skillOverrides`. On a live roster only `auto` entries are routed. Library mode also routes `user` and `"off"` entries, because it hands the pick over as a file to read and the host's switches do not apply; `internal` entries and commands stay out.
+- an `invoke` value: `user` marks skills that must not self-trigger, `internal` marks subagents spawned by another skill, and `"off"` mirrors `skillOverrides`. On a live roster only `auto` entries are routed. Library mode also routes `user` and `"off"` entries, because it hands the pick over as a file to read and the host's switches do not apply; `internal` entries and commands stay out. `duplicate` marks a second copy of a skill that is listed under another name, such as loose `wizard` beside `my-skills:mattpocock-wizard`; it is never routed.
 
 Agents carry `kind: agent` and sit in their own namespace, so a skill and an agent can share a name. Each agent lists the repos whose `.claude/agents` hold a copy in `projects`. With `--roster live`, routing reads only the host's roster, so parked skills and agents are never picked. Library mode (below) routes them too.
 
@@ -167,7 +167,7 @@ Compare `category-v1` with `balanced-shards-v2` only when both observation files
 
 `--reuse-arms` copies the baseline and oracle loads from another router's observations instead of rerunning them. Neither arm sees the router's suggestion, so a second router costs 100 agent sessions instead of 300. The source file must match the host, agent model, roster hash and labels, or the run stops before any session starts. Copied rows record `arms_reused_from`, and `score` counts them as `rows_with_reused_arms`. Both routers then share the same baseline and oracle samples, so their `routed` results are compared against identical controls.
 
-`benchmarks/pilot-labels-claude-2026-11.jsonl` is a draft remap of the Claude labels to the November 2026 roster. It keeps the same prompts and IDs. The original gold skills are gone: `ClaudesMods` was split into `my-skills` and `ThinkTime`, and `superpowers` is disabled. So each covered row now records `previous_gold`, `remap` (`rename` or `substitute`), `remap_confidence` and any `alternatives`. The four substitutes are judgment calls; review them before you run:
+`benchmarks/pilot-labels-claude-2026-11.jsonl` is a draft remap of the Claude labels to the November 2026 roster. It keeps the same prompts and IDs. The original gold skills are gone: `ClaudesMods` was split into `my-skills` and `think-time` (then named `ThinkTime`), and `superpowers` is disabled. So each covered row now records `previous_gold`, `remap` (`rename` or `substitute`), `remap_confidence` and any `alternatives`. The four substitutes are judgment calls; review them before you run:
 
 - **`ClaudesMods:prd`**, high confidence.
 - **`superpowers:systematic-debugging`**, high confidence.

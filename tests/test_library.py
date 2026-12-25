@@ -37,11 +37,15 @@ def check_resolution(tmp: Path) -> dict:
     write(tmp / "mine/skills/muted/SKILL.md", "---\ndescription: switched off\n---\n")
     write(tmp / "mine/skills/inner/SKILL.md", "---\ndescription: spawned by another skill\n---\n")
     write(tmp / "mine/skills/cmd/SKILL.md", "---\ndescription: a command\n---\n")
+    write(tmp / "mine/skills/twin/SKILL.md", "---\ndescription: a second copy of fix-it\n---\n")
+    # A plugin that keeps each skill in a folder of its own, as think-time does.
+    write(tmp / "cache/think-time/2.0/panel/skills/panel/SKILL.md", "---\ndescription: A panel of critics.\n---\n")
     library_file = write(
         tmp / "library.yaml",
         "sources:\n"
         f"  my-skills:\n    - {tmp}/elsewhere/{{skill}}/SKILL.md\n    - {tmp}/mine/skills/{{skill}}/SKILL.md\n"
         f"  local-plugins:\n    - {tmp}/cache/{{plugin}}/*/skills/{{skill}}/SKILL.md\n"
+        f"    - {tmp}/cache/{{plugin}}/*/{{skill}}/skills/{{skill}}/SKILL.md\n"
         f"  agents-parked:\n    - {tmp}/agents/{{skill}}.md\n",
     )
     catalog = {
@@ -50,8 +54,10 @@ def check_resolution(tmp: Path) -> dict:
         "my-skills:muted": entry("my-skills:muted", "my-skills", invoke="off"),
         "my-skills:inner": entry("my-skills:inner", "my-skills", invoke="internal"),
         "my-skills:cmd": entry("my-skills:cmd", "my-skills", kind="command", invoke="user"),
+        "my-skills:twin": entry("my-skills:twin", "my-skills", invoke="duplicate"),
         "my-skills:gone": entry("my-skills:gone", "my-skills"),
         "ThinkTime:idea": entry("ThinkTime:idea", "local-plugins"),
+        "think-time:panel": entry("think-time:panel", "local-plugins"),
         "agent:debugger": entry("agent:debugger", "agents-parked", kind="agent"),
         "cloud:thing": entry("cloud:thing", "cloud-synced"),
     }
@@ -62,8 +68,10 @@ def check_resolution(tmp: Path) -> dict:
         "my-skills:hidden",
         "my-skills:muted",
         "ThinkTime:idea",
+        "think-time:panel",
         "agent:debugger",
     }, by_name
+    assert by_name["think-time:panel"]["description"] == "A panel of critics."
     assert all(e["by_file"] for e in entries)
     grouped = catalog_module.pools(catalog_module.assign(entries, {}, catalog))
     assert {"my-skills:hidden", "my-skills:muted"} <= set(grouped["debug"]), grouped
