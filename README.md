@@ -26,14 +26,14 @@ Private source repository for Jev experiments, prototypes, and developer tooling
 ## Setup
 
 - Python 3.11 or later (`tomllib`, `enum.StrEnum`; CI uses 3.12), `PyYAML` (`python3 -m pip install PyYAML`), `jq`, and `curl` 7.76+ (for `--fail-with-body`).
-- A Jev key in `TYPESAFE_API_KEY` or `OPENROUTER_API_KEY`. Never commit it. The hooks read it from `~/.secrets` through `with_jev_key.sh`, so it does not need to be in the host's environment.
+- An OpenRouter key (`sk-or-...`) in `OPENROUTER_API_KEY`. Every Jev call goes to OpenRouter; `TYPESAFE_API_KEY` is not read. Never commit it. The hooks read it from `~/.secrets` through `with_jev_key.sh`, so it does not need to be in the host's environment.
 - The `jev` CLI at `~/.local/bin/jev`. Link this repo's copy: `mkdir -p ~/.local/bin && ln -s "$PWD/bin/jev" ~/.local/bin/jev`. A copy made with `install -m 755` (as `bin/jev`'s header says) also works, but `install_user.py` refuses to run while a regular file sits at that path. The copy previously installed at `~/.local/bin/jev` put the API key on curl's command line; replace it. `JEV_BIN` points the Python tools at another `jev`.
 - The `claude` or `codex` CLI for the host you measure or hook.
 - Environment overrides: `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (default `~/.claude` and `~/.codex`); `GEMINI_HOME` for the agy router wrapper (default `~/.gemini`); `JEV_MODEL` (default `jev-latest`); `JEV_LOG_DIR` for the sentinel and advisor logs (default `$CLAUDE_PROJECT_DIR/.local`, else `.local` beside the scripts).
 
 ## Project hooks
 
-Opening this repo in a host turns these hooks on. Every hook command runs through `with_jev_key.sh`, which loads only `TYPESAFE_API_KEY` and `OPENROUTER_API_KEY` from `~/.secrets` and then runs the command, so no other secret reaches repo code. The sentinel runs only when `SCOPE_SENTINEL=1`; `.claude/settings.json` sets it in `env`, and the Codex and agy commands set it inline.
+Opening this repo in a host turns these hooks on. Every hook command runs through `with_jev_key.sh`, which loads only `TYPESAFE_API_KEY` and `OPENROUTER_API_KEY` from `~/.secrets` and then runs the command, so no other secret reaches repo code. Only `OPENROUTER_API_KEY` is used after that. The sentinel runs only when `SCOPE_SENTINEL=1`; `.claude/settings.json` sets it in `env`, and the Codex and agy commands set it inline.
 
 | Event | Script | Claude (`.claude/settings.json`) | Codex (`.codex/config.toml`) | agy (`.agents/hooks.json`) |
 |---|---|---|---|---|
@@ -57,10 +57,10 @@ jev -s Calm,Frustrated,Angry 'How frustrated is the customer?' <<<"$msg"
 - Question types: noul (the default, a yes/no probability), `-c a,b,c` (choice), `-s l0,l1,l2` (score, 2 to 10 levels), and `-q '<json>'` (a raw questions object, for per-label descriptions).
 - Options: `-m MODEL` (default `jev-latest`), `-j` (print the full JSON response), `-n` (dry run: print the request body and route, send nothing, no key needed), `-h`.
 - Exit status: for noul, 0 when the probability is at least 0.5 and 1 below it; 2 on an HTTP failure; 64 on a usage error or a refused base URL; 78 when no key is set.
-- The key prefix picks the route: `sk-or-` goes to `https://openrouter.ai/api`, `vck_` to `https://ai-gateway.vercel.sh/typesafe`, and anything else to `https://api.typesafe.ai`. `JEV_BASE_URL` may only restate the key's route or a path below it. A loopback URL also needs `JEV_ALLOW_LOCAL=1` and is sent no key.
+- Every request goes to `https://openrouter.ai/api`. Only `OPENROUTER_API_KEY` is read, and a key without the `sk-or-` prefix exits 78 before any request. `JEV_BASE_URL` may only restate that route or a path below it. A loopback URL also needs `JEV_ALLOW_LOCAL=1` and is sent no key.
 - curl reads the auth header from stdin and the body from fd 3, so neither is on curl's argv (the question, `-q` JSON, and a positional state are on `jev`'s own argv). curl gives up after 30 s.
 
-`bin/jev-selfcheck` checks whichever `jev` is first on `PATH`, offline with a fake curl: request bodies for every question type, stdin and object state, key-prefix routing, refused base URLs, no key sent to a local route, and exit 78 without a key. It exits 1 on any failure.
+`bin/jev-selfcheck` checks whichever `jev` is first on `PATH`, offline with a fake curl: request bodies for every question type, stdin and object state, the OpenRouter-only route, refused base URLs, no key sent to a local route, and exit 78 without an OpenRouter key. It exits 1 on any failure.
 
 ```bash
 python3 tests/test_jev_cli.py
@@ -255,7 +255,7 @@ Every subcommand takes `--model` (default `JEV_MODEL`, else `jev-latest`).
 
 Questions are validated before any file is read: a choice needs 1 to 255 criteria keys, and a score needs a list of 2 to 10 levels. Recursive then pick: `files -r -q '<one noul question>' .` fans out over a tree, keep the paths whose answer clears your bar, then `pick -q '<question>' <those paths>` chooses one.
 
-Exit codes: 0 ok; 2 refused or failed (stdout is `{"error": …}`); 64 usage error; 78 no Jev key (`TYPESAFE_API_KEY` or `OPENROUTER_API_KEY`; run through `with_jev_key.sh`). When Jev fails, the reason is the first line of `jev`'s stderr with secrets redacted (for example `jev: HTTP 429 rate limited`), or the library's safe message when there is none.
+Exit codes: 0 ok; 2 refused or failed (stdout is `{"error": …}`); 64 usage error; 78 no Jev key (`OPENROUTER_API_KEY`; run through `with_jev_key.sh`). When Jev fails, the reason is the first line of `jev`'s stderr with secrets redacted (for example `jev: HTTP 429 rate limited`), or the library's safe message when there is none.
 
 ```bash
 python3 tests/test_ask_jev_files.py

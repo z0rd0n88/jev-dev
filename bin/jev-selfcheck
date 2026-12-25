@@ -48,28 +48,29 @@ ck malformed-brace-stays-string \
 
 jev -n 2>/dev/null; [ $? -eq 64 ] && echo "ok   no-args exits 64" || { echo "FAIL no-args exit"; fail=1; }
 
-# Key-prefix routing: -n reports the resolved route on stderr without calling it.
+# Routing: OpenRouter is the only remote route, whatever the key looks like. -n reports the resolved
+# route on stderr without calling it.
 route() { env -u TYPESAFE_API_KEY -u OPENROUTER_API_KEY -u JEV_BASE_URL "$@" \
             jev -n i s 2>&1 >/dev/null | sed -n 's/^-> POST //p'; }
-for spec in "TYPESAFE_API_KEY=sk-or-x|https://openrouter.ai/api/v1/systemone" \
-            "TYPESAFE_API_KEY=vck_x|https://ai-gateway.vercel.sh/typesafe/v1/systemone" \
-            "TYPESAFE_API_KEY=ts_x|https://api.typesafe.ai/v1/systemone" \
-            "OPENROUTER_API_KEY=sk-or-y|https://openrouter.ai/api/v1/systemone" \
-            "TYPESAFE_API_KEY=ts_x JEV_BASE_URL=https://api.typesafe.ai/|https://api.typesafe.ai/v1/systemone" \
-            "TYPESAFE_API_KEY=sk-or-x JEV_BASE_URL=https://openrouter.ai/api|https://openrouter.ai/api/v1/systemone" \
+for spec in "OPENROUTER_API_KEY=sk-or-y|https://openrouter.ai/api/v1/systemone" \
+            "TYPESAFE_API_KEY=ts_x|https://openrouter.ai/api/v1/systemone" \
+            "OPENROUTER_API_KEY=vck_x|https://openrouter.ai/api/v1/systemone" \
+            "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=https://openrouter.ai/api/|https://openrouter.ai/api/v1/systemone" \
             "JEV_BASE_URL=http://127.0.0.1:8080 JEV_ALLOW_LOCAL=1|http://127.0.0.1:8080/v1/systemone"; do
   kv=${spec%%|*}; want=${spec##*|}; got=$(route $kv)
   [ "$got" = "$want" ] && echo "ok   route $kv -> ${want#https://}" \
     || { echo "FAIL route $kv: want $want got ${got:-<none>}"; fail=1; }
 done
 
-# JEV_BASE_URL may only re-state the key's own https route, so it can never send the key elsewhere.
+# JEV_BASE_URL may only re-state the OpenRouter https route, so it can never send the key elsewhere.
 for kv in "JEV_BASE_URL=https://example.test" \
-          "TYPESAFE_API_KEY=ts_x JEV_BASE_URL=https://api.typesafe.ai.evil.example" \
-          "TYPESAFE_API_KEY=ts_x JEV_BASE_URL=https://api.typesafe.ai@evil.example" \
-          "TYPESAFE_API_KEY=ts_x JEV_BASE_URL=http://api.typesafe.ai" \
-          "TYPESAFE_API_KEY=ts_x JEV_BASE_URL=https://openrouter.ai/api" \
-          "TYPESAFE_API_KEY=ts_x JEV_BASE_URL=http://127.0.0.1:8080"; do
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=https://openrouter.ai.evil.example/api" \
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=https://openrouter.ai/api.evil.example" \
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=https://openrouter.ai@evil.example/api" \
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=http://openrouter.ai/api" \
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=https://api.typesafe.ai" \
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=https://ai-gateway.vercel.sh/typesafe" \
+          "OPENROUTER_API_KEY=sk-or-x JEV_BASE_URL=http://127.0.0.1:8080"; do
   env -u TYPESAFE_API_KEY -u OPENROUTER_API_KEY -u JEV_BASE_URL -u JEV_ALLOW_LOCAL $kv jev -n i s >/dev/null 2>&1
   [ $? -eq 64 ] && echo "ok   refuse $kv" || { echo "FAIL refuse $kv: not exit 64"; fail=1; }
 done
@@ -79,12 +80,19 @@ fake=$(mktemp -d); trap 'rm -rf "$fake"' EXIT
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >"%s/args"\n{ [ -t 0 ] || cat; } >"%s/stdin"\necho "{\\"answers\\":{\\"q\\":{\\"noul\\":0.9}}}"\n' "$fake" "$fake" >"$fake/curl"
 chmod +x "$fake/curl"
 rm -f "$fake/args" "$fake/stdin"
-env -u OPENROUTER_API_KEY PATH="$fake:$PATH" TYPESAFE_API_KEY=ts_secret JEV_BASE_URL=http://localhost:9 JEV_ALLOW_LOCAL=1 \
+env -u TYPESAFE_API_KEY PATH="$fake:$PATH" OPENROUTER_API_KEY=sk-or-secret JEV_BASE_URL=http://localhost:9 JEV_ALLOW_LOCAL=1 \
   jev i s >/dev/null 2>&1
-[ -f "$fake/args" ] && ! grep -qs ts_secret "$fake/args" "$fake/stdin" && echo "ok   local route sends no key" || { echo "FAIL local route was sent the key"; fail=1; }
+[ -f "$fake/args" ] && ! grep -qs sk-or-secret "$fake/args" "$fake/stdin" && echo "ok   local route sends no key" || { echo "FAIL local route was sent the key"; fail=1; }
 rm -f "$fake/args" "$fake/stdin"
-env -u OPENROUTER_API_KEY -u JEV_BASE_URL PATH="$fake:$PATH" TYPESAFE_API_KEY=ts_secret jev i s >/dev/null 2>&1
-grep -qs 'Bearer ts_secret' "$fake/stdin" && echo "ok   own route sends the key" || { echo "FAIL own route lost the key"; fail=1; }
+env -u TYPESAFE_API_KEY -u JEV_BASE_URL PATH="$fake:$PATH" OPENROUTER_API_KEY=sk-or-secret jev i s >/dev/null 2>&1
+grep -qs 'Bearer sk-or-secret' "$fake/stdin" && echo "ok   own route sends the key" || { echo "FAIL own route lost the key"; fail=1; }
+
+# Only an OpenRouter key is ever sent: a TypeSafe key, or any key without the sk-or- prefix, stops before curl.
+for kv in "TYPESAFE_API_KEY=ts_secret" "OPENROUTER_API_KEY=ts_secret" "OPENROUTER_API_KEY=vck_secret"; do
+  rm -f "$fake/args" "$fake/stdin"
+  env -u TYPESAFE_API_KEY -u OPENROUTER_API_KEY -u JEV_BASE_URL PATH="$fake:$PATH" $kv jev i s >/dev/null 2>&1
+  [ $? -eq 78 ] && [ ! -e "$fake/args" ] && echo "ok   $kv is never sent" || { echo "FAIL $kv reached curl or did not exit 78"; fail=1; }
+done
 
 env -u TYPESAFE_API_KEY -u OPENROUTER_API_KEY jev i s >/dev/null 2>&1
 [ $? -eq 78 ] && echo "ok   no key exits 78" || { echo "FAIL no-key exit"; fail=1; }

@@ -55,7 +55,7 @@ def test_cli_error_sanitization():
         (tmp / "jev").write_text(STUB_JEV_CRASH)
         (tmp / "jev").chmod(0o755)
         (tmp / "d.diff").write_text("- assert x == 1\n+ assert x > 0", encoding="utf-8")
-        env = {**os.environ, "JEV_BIN": str(tmp / "jev"), "TYPESAFE_API_KEY": "stub_key"}
+        env = {**os.environ, "JEV_BIN": str(tmp / "jev"), "OPENROUTER_API_KEY": "stub_key"}
         res = subprocess.run([sys.executable, str(SOURCE), "--diff", str(tmp / "d.diff")],
                              capture_output=True, text=True, env=env, timeout=30)
         assert res.returncode == 1, res

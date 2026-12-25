@@ -32,4 +32,4 @@ Values: a comma list of `router`, `sentinel`, `advisor`, or `1` / `all` for ever
 ## Requirements
 
 - Python 3.11+, `PyYAML`, `jq`, curl 7.76+ on the machine the session runs on.
-- A Jev key in `TYPESAFE_API_KEY` or `OPENROUTER_API_KEY`, in the environment or in `~/.secrets` (read by `with_jev_key.sh`).
+- An OpenRouter key (`sk-or-...`) in `OPENROUTER_API_KEY`, in the environment or in `~/.secrets` (read by `with_jev_key.sh`).
