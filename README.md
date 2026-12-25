@@ -99,11 +99,10 @@ python3 tests/test_router.py
 
 - `measure` discovers the host-visible roster without a Jev call, but it still calls the host CLI: on Claude, `claude -p "Say OK." --model haiku --max-budget-usd 0.10` and `claude plugin list --json`; on Codex, `codex debug prompt-input`. `route`, `benchmark`, and `hook` repeat that discovery on every call.
 - `route` sends one request's text to Jev.
-- `hook` is the `UserPromptSubmit` hook (user scope on Claude, project scope on Codex). It reads the prompt from stdin and, when the router suggests a skill, adds the suggestion to the host's context. Any error fails open with a `systemMessage`.
+- `hook` is the `UserPromptSubmit` hook (user scope on Claude, project scope on Codex). It reads the prompt from stdin and, when the router suggests a skill, adds the suggestion to the host's context. It judges, sends and logs only the typed text, without host blocks such as `<system-reminder>` or quoted replies. On a voice call that is what the caller said: the "Spoken on a voice call" wrapper and Claude's lines of the transcript are dropped. Typed text under 20 characters, slash commands (a prompt that opens with a file path is not one), and messages from another agent, session or background task get no Jev call and no hint ([measured](docs/reports/2026-12-22-skill-router-hint-use.md)). So do the brief one session writes to start another and a tool's request for pull request text. Any error fails open with a `systemMessage`.
 - `sample` reads local session files (default `$CLAUDE_CONFIG_DIR/projects` or `$CODEX_HOME/sessions`) and writes candidate prompts of 50 to 1,000 characters; it does not upload transcript files. Its pattern filter is only a first pass, so review every sampled prompt before using it in a live benchmark.
-- `hook` skips prompts with under 25 characters of typed text (harness blocks such as `<system-reminder>` don't count) and prompts that start with `<agent-message`, `<task-notification` or `<cross-session-message` (another agent's, session's or background task's message): no Jev call and no hint, and the log gets a `skipped` row (`short` or `not_typed`) without the prompt.
 
-`skill_router.py` has no agy host; `skill_router_agy.py` wraps the same router for agy: `python3 skill_router_agy.py {measure | route REQUEST | hook}`. It discovers skills under `$GEMINI_HOME` (`config/skills`, `antigravity-cli/skills`, `antigravity-cli/builtin/skills`, and `config/plugins/*/skills/*/SKILL.md`), and `hook` answers an agy `PreInvocation` event with an `ephemeralMessage`, failing open. Nothing wires it in, and no test covers it.
+`skill_router.py` has no agy host; `skill_router_agy.py` wraps the same router for agy: `python3 skill_router_agy.py {measure | route REQUEST | hook}`. It discovers skills under `$GEMINI_HOME` (`config/skills`, `antigravity-cli/skills`, `antigravity-cli/builtin/skills`, and `config/plugins/*/skills/*/SKILL.md`), and `hook` answers an agy `PreInvocation` event with an `ephemeralMessage`, failing open. It skips the same prompts as `hook` above. Nothing in this repo wires it in.
 
 ### category-v1
 
@@ -119,7 +118,7 @@ python3 tests/test_router.py
 
 - a category, plus optional `also` categories;
 - an `action`: `prompt`, `session` or `agent`;
-- an `invoke` value: `user` marks skills that must not self-trigger, `internal` marks subagents spawned by another skill, and `"off"` mirrors `skillOverrides`. On a live roster only `auto` entries are routed. Library mode also routes `user` and `"off"` entries, because it hands the pick over as a file to read and the host's switches do not apply; `internal` entries and commands stay out.
+- an `invoke` value: `user` marks skills that must not self-trigger, `internal` marks subagents spawned by another skill, and `"off"` mirrors `skillOverrides`. On a live roster only `auto` entries are routed. Library mode also routes `user` and `"off"` entries, because it hands the pick over as a file to read and the host's switches do not apply; `internal` entries and commands stay out. `duplicate` marks a second copy of a skill that is listed under another name, such as loose `wizard` beside `my-skills:mattpocock-wizard`; it is never routed.
 
 Agents carry `kind: agent` and sit in their own namespace, so a skill and an agent can share a name. Each agent lists the repos whose `.claude/agents` hold a copy in `projects`. With `--roster live`, routing reads only the host's roster, so parked skills and agents are never picked. Library mode (below) routes them too.
 
@@ -146,7 +145,7 @@ A library-mode benchmark runs every Claude arm with no skills (`--disable-slash-
 
 `catalog` reports coverage of the live roster without a Jev call. It lists skills tagged by rule, skills left uncategorized, catalog entries missing from the roster, pool sizes, and the size of request 1. Tag every uncategorized skill in `catalog.yaml` before you benchmark.
 
-The user-scope Claude `UserPromptSubmit` hook runs `--roster library --router category-nogate-v2 hook` from the primary checkout. Every routed prompt appends one row to `skill-router.jsonl` in `$JEV_LOG_DIR` (`~/.local/state/jevdev/` at user scope), or this checkout's ignored `.local/` (mode 0600). A row holds the prompt (through `redact_strict`, clipped to 500 characters), the suggestion and its fit, the best fit, the categories, and the cost. A failed route logs an `error` row, and a skipped prompt a `skipped` row with no prompt; leave both out when counting routed calls. Review real picks with `tail ~/.local/state/jevdev/skill-router.jsonl`.
+The user-scope Claude `UserPromptSubmit` hook runs `--roster library --router category-nogate-v2 hook` from the primary checkout. Every routed prompt appends one row to `skill-router.jsonl` in `$JEV_LOG_DIR` (`~/.local/state/jevdev/` at user scope), or this checkout's ignored `.local/` (mode 0600). A row holds the prompt (through `redact_strict`, clipped to 500 characters), the suggestion and its fit, the best fit, the categories, and the cost. Every row also has the session id, the typed length and `hook_rule`, the version of the skip rule. Rows without `hook_rule` are older: every prompt was routed until 2026-12-14T07:29:32Z, then a 25-character rule applied. Rule 2 rows include Claude's lines of voice calls and session briefs; rule 3 rows do not. A failed route logs an `error` row, and a skipped prompt a `skipped` row (`not_typed`, `slash` or `short`) with no prompt; leave both out when counting routed calls. `python3 measure_hint_use.py` counts how often hints were followed. Review real picks with `tail ~/.local/state/jevdev/skill-router.jsonl`.
 
 ## Authored pilot
 
@@ -168,7 +167,7 @@ Compare `category-v1` with `balanced-shards-v2` only when both observation files
 
 `--reuse-arms` copies the baseline and oracle loads from another router's observations instead of rerunning them. Neither arm sees the router's suggestion, so a second router costs 100 agent sessions instead of 300. The source file must match the host, agent model, roster hash and labels, or the run stops before any session starts. Copied rows record `arms_reused_from`, and `score` counts them as `rows_with_reused_arms`. Both routers then share the same baseline and oracle samples, so their `routed` results are compared against identical controls.
 
-`benchmarks/pilot-labels-claude-2026-11.jsonl` is a draft remap of the Claude labels to the November 2026 roster. It keeps the same prompts and IDs. The original gold skills are gone: `ClaudesMods` was split into `my-skills` and `ThinkTime`, and `superpowers` is disabled. So each covered row now records `previous_gold`, `remap` (`rename` or `substitute`), `remap_confidence` and any `alternatives`. The four substitutes are judgment calls; review them before you run:
+`benchmarks/pilot-labels-claude-2026-11.jsonl` is a draft remap of the Claude labels to the November 2026 roster. It keeps the same prompts and IDs. The original gold skills are gone: `ClaudesMods` was split into `my-skills` and `think-time` (then named `ThinkTime`), and `superpowers` is disabled. So each covered row now records `previous_gold`, `remap` (`rename` or `substitute`), `remap_confidence` and any `alternatives`. The four substitutes are judgment calls; review them before you run:
 
 - **`ClaudesMods:prd`**, high confidence.
 - **`superpowers:systematic-debugging`**, high confidence.
@@ -421,15 +420,20 @@ bash smoke.sh <claude|codex|agy> <bash|write|compact|ask|ask-skill|skill> [--rea
 
 ## Install check
 
-`python3 check_install.py` prints a feature × host table showing whether each feature is wired at project scope. It only reads configs; it never edits them or trusts a Codex hook. `--root PATH` and `--home PATH` override the repo and home directories; `--scope user` reads the user-scope files instead (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, the three user skill dirs) and first prints `jevdev checkout: <branch> @ <sha>`. The skill-router hook has no row. The `workflow router hook` row is `ok` when a `UserPromptSubmit` hook runs `workflow-router/hooks/jev_route.py` (from my-skills, not this repo's copy); `install_user.py` does not install it, and the row does not check the skill itself.
+`python3 check_install.py` prints a feature × host table showing whether each feature is wired at project scope. It never edits a config or trusts a Codex hook. For Codex it asks `codex app-server` whether each trusted hook still matches what was trusted (no model call); Codex may write its own cache files while it answers. `--root PATH` and `--home PATH` override the repo and home directories; `--scope user` reads the user-scope files instead (`~/.claude/settings.json`, `~/.codex/hooks.json`, `~/.gemini/config/hooks.json`, the three user skill dirs) and first prints `jevdev checkout: <branch> @ <sha>`. The `skill router hook` row is `ok` when a `UserPromptSubmit` hook in `~/.claude/settings.json` runs `skill_router.py`; its Codex and agy cells are not checked. The `workflow router hook` row is `ok` when a `UserPromptSubmit` hook runs `workflow-router/hooks/jev_route.py` (from my-skills, not this repo's copy); `install_user.py` does not install it, and the row does not check the skill itself.
 
 | Cell | Meaning |
 |---|---|
-| `ok` | wired (and, for Codex hooks, trusted) |
+| `ok` | wired, and every script the command names by an absolute, `~` or `$HOME` path without spaces exists (for Codex hooks, also trusted). If several hooks match, all of them must pass. Project-scope commands build their paths from a variable, so those are not checked |
 | `n/a (unavailable)` | the host has no such feature (agy compaction advisor, the pruner outside Claude) |
-| `n/a (user scope only)` | the pruner and the workflow router hook load from `~/.claude/settings.json` alone; read them with `--scope user` |
+| `n/a (not checked)` | the skill router hook outside Claude |
+| `n/a (user scope only)` | the pruner and the two router hooks load from `~/.claude/settings.json` alone; read them with `--scope user` |
 | `missing` | config absent, malformed, or lacking the entry; exit code 1 |
+| `script not found` | the entry is there, but a script its command runs does not exist, so the hook does nothing; exit code 1 |
 | `untrusted` | Codex has no `hooks.state` trust entry for the hook in `~/.codex/config.toml`; trust it in `codex` via `/hooks`. Alone it keeps exit code 0 |
+| `modified` | the hook changed after you trusted it, so Codex does not run it; trust it again in `/hooks`. Alone it keeps exit code 0 |
+| `disabled` | the hook is switched off in Codex, so it does not run; switch it on in `/hooks`. Alone it keeps exit code 0 |
+| `unverified` | a trust entry exists, but `codex` is not installed or did not answer, so nothing confirms it still matches. Alone it keeps exit code 0 |
 
 ```bash
 python3 tests/test_check_install.py
@@ -441,7 +445,7 @@ Runs the gates, advisor, and skills in every repo on this machine from the prima
 
 1. `python3 install_user.py` (idempotent; `--home` and `--jevdev` override the defaults, `--remove` deletes what it owns). It merges `~/.codex/hooks.json`, writes the `jevdev` hook in `~/.gemini/config/hooks.json`, links the two skills into `~/.agents/skills` and `~/.gemini/antigravity-cli/skills`, links `jev` and `jev-selfcheck` into `~/.local/bin`, creates `~/.local/state/jevdev`, and prints the Claude snippet. A real file or directory at a link path is refused (exit 2) and nothing changes, so move an existing `~/.local/bin/jev` copy aside first.
 2. Claude: open a ClaudeConfig PR with the printed snippet (`~/.claude/settings.json` hooks, the `CLAUDE_CODE_PLUGIN_DIRS` entry that loads `pruner/`, two `Edit` deny rules for `pruner/` and `with_jev_key.sh`, plus two `ln -s` lines for the Claude skill links). Merge and pull it while no Claude session runs; running sessions rewrite that file.
-3. Codex: open `codex` anywhere and trust the new hooks in `/hooks`.
+3. Codex: open `codex` anywhere and trust the new hooks in `/hooks`. A later run that changes a command replaces it in place, so only these hooks need trusting again. `--remove` deletes them, so hooks of other tools after them move and need trusting again too.
 4. After every merge here: `git -C ~/Projects/jev-dev pull` (the hooks run that checkout; keep it on `main`).
 5. Check: `python3 check_install.py --scope user` and `jev-selfcheck`. Live smoke: `bash smoke.sh <claude|agy> bash --user`.
 

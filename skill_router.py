@@ -21,7 +21,6 @@ import yaml
 
 from jev_patterns import PRICE_PER_MILLION_INPUT, call, input_tokens, model_name
 from redaction import redact_strict
-from scope_sentinel import TAG_BLOCK
 import skill_catalog
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -37,10 +36,42 @@ DESC_LIMIT = 240
 ROSTER_MODES = ("live", "library")
 AGENT_CWD = PROJECT_ROOT / ".local" / "agent-cwd"
 HOOK_LOG_PROMPT_CHARS = 500
-# The hook routes neither replies too short to name a task (workflow-router's jev_route.py uses
-# the same cutoff) nor prompts another agent, session or background task wrote.
-HOOK_MIN_PROMPT_CHARS = 25
-HOOK_NOT_TYPED = ("<agent-message", "<task-notification", "<cross-session-message")
+# The hook routes neither replies too short to name a task, nor slash commands (a path is not one), nor prompts
+# another agent, session or background task wrote. docs/reports/2026-12-22-skill-router-hint-use.md has the counts.
+# ponytail: length counts code points, so a full task in Chinese or Japanese can fall under the cutoff; count wide
+# characters double if such prompts appear.
+HOOK_MIN_PROMPT_CHARS = 20
+# A name with an extension or a listed top-level folder is a path. Folders are listed, not looked up on disk, because
+# /run and /init are both folders and commands. Any other one-part path, such as /data, counts as a command.
+HOOK_SLASH_COMMAND = re.compile(
+    r"/(?!(?:bin|boot|dev|etc|home|lib(?:32|64)?|media|mnt|opt|proc|root|sbin|snap|srv|sys|tmp|usr|var)[:.]*(?:\s|$)|[\w:-]*\.\w)[\w:.-]+(?:\s|$)"
+)
+HOOK_NOT_TYPED = (
+    "<agent-message",
+    "<task-notification",
+    "<cross-session-message",
+    "<side-sessions-event",
+    # The brief a session writes to start another one, and a tool's own request for pull request text.
+    "Background (from the session that started this one):",
+    "You are generating pull request details.",
+)
+# A voice call. The host wraps what the caller said, and also sends the call's transcript, one speaker per line,
+# with Claude's own lines in it. Only the caller's words are typed text.
+HOOK_SPOKEN = re.compile(r"^Spoken on a voice call[^:\n]*: ?", re.M)
+HOOK_VOICE_LINE = re.compile(r"^(Claude|User) \(voice\): ?", re.M)
+# Text a host wraps around typed text: context blocks, and the > lines quoted under a reply or attach marker.
+# A real block opens with its tag alone on a line, so a tag the user mentions stays. A whole block the user pastes
+# looks the same as a real one and is removed.
+HOOK_WRAPPER = re.compile(
+    r"(?:^|(?<=>))[ \t]*<(system-reminder|artifact-view-context)\b[^>]*>\r?\n.*?</\1>(?=\s|<|\Z)"
+    r"|^[ \t]*<in-app-browser-context\b[^>]*>.*?</in-app-browser-context>"
+    r"|^<!-- (?:reply(?: \d+)?|attach) -->\n(?:>[^\n]*(?:\n|\Z))*",
+    re.S | re.M,
+)
+# In every log row. Raise it when the hook routes different prompts or sends different text. Rows without it are older:
+# every prompt was routed until 2026-12-14T07:29:32Z, then PR 91's skip rule applied. Rule 2 still sent Claude's
+# lines of a voice call to Jev and routed session briefs; rule 3 does neither.
+HOOK_RULE = 3
 WIDE_LIMIT = 60
 SHORTLIST = 3
 SHARD_SIZE = 255
@@ -1104,27 +1135,45 @@ def log_hook_pick(row: dict) -> None:
         pass
 
 
-def hook_row(host: str, router: str, roster_mode: str, prompt: str) -> dict:
+def hook_row(host: str, router: str, roster_mode: str, typed: str, session_id: str | None) -> dict:
     return {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "host": host,
         "router_version": router,
         "roster_mode": roster_mode,
-        "prompt": redact_strict(prompt)[:HOOK_LOG_PROMPT_CHARS],
+        "hook_rule": HOOK_RULE,
+        "session_id": session_id,
+        "typed_chars": len(typed),
     }
 
 
-def hook_skip_reason(prompt: str) -> str | None:
-    """'not_typed', 'short', or None to route. Harness blocks such as <system-reminder> are not typed text."""
-    typed = TAG_BLOCK.sub("", prompt).strip()
-    if prompt.lstrip().startswith(HOOK_NOT_TYPED) or typed.startswith(HOOK_NOT_TYPED):
+def typed_text(prompt: str) -> str:
+    """The prompt without the text its host wrapped around it, and without Claude's lines of a voice call."""
+    text = HOOK_SPOKEN.sub("", HOOK_WRAPPER.sub("", prompt))
+    if not HOOK_VOICE_LINE.search(text):
+        return text.strip()
+    kept, speaker = [], "User"  # text above the first speaker line is the user's
+    for line in text.splitlines():
+        if match := HOOK_VOICE_LINE.match(line):
+            speaker, line = match.group(1), line[match.end() :]
+        if speaker == "User":
+            kept.append(line)
+    return "\n".join(kept).strip()
+
+
+def hook_skip_reason(typed: str) -> str | None:
+    """'not_typed', 'slash', 'short', or None to route."""
+    if typed.startswith(HOOK_NOT_TYPED):
         return "not_typed"
+    if HOOK_SLASH_COMMAND.match(typed):
+        return "slash"
     return "short" if len(typed) < HOOK_MIN_PROMPT_CHARS else None
 
 
 def run_prompt_hook(host: str, router: str = ROUTER_VERSION, roster_mode: str = "live") -> None:
     """Route a host UserPromptSubmit event and return a non-blocking hint.
 
+    Only the typed text is judged, sent and logged.
     Every routed prompt appends a row to hook_log_path(): the redacted, clipped prompt,
     the pick and its fit, the categories and the cost, so real use can be reviewed later.
     A skipped prompt appends a `skipped` row without the prompt and makes no Jev call.
@@ -1135,14 +1184,14 @@ def run_prompt_hook(host: str, router: str = ROUTER_VERSION, roster_mode: str = 
         prompt = event.get("prompt") if isinstance(event, dict) else None
         if not isinstance(prompt, str):
             return
-        if reason := hook_skip_reason(prompt):
-            skip = hook_row(host, router, roster_mode, prompt)
-            del skip["prompt"]
-            log_hook_pick({**skip, "skipped": reason})
+        typed = typed_text(prompt)
+        base = hook_row(host, router, roster_mode, typed, event.get("session_id"))
+        if reason := hook_skip_reason(typed):
+            log_hook_pick({**base, "skipped": reason})
             return
-        row = hook_row(host, router, roster_mode, prompt)
+        row = {**base, "prompt": redact_strict(typed)[:HOOK_LOG_PROMPT_CHARS]}
         entries = entries_for(host, roster_mode)
-        routing = ROUTERS[router](prompt, entries)
+        routing = ROUTERS[router](typed, entries)
         suggestion = routing.get("suggestion")
         fits = routing.get("fits") or {}
         top_fit = max(fits.items(), key=lambda pair: pair[1]) if fits else None

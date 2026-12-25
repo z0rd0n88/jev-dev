@@ -1,4 +1,4 @@
-# Skill and agent catalog for the category-v1 router. Draft of 2026-11-21, tagged by hand.
+# Skill and agent catalog for the category routers. Tagged by hand; last matched to the repos on 2026-12-25.
 #
 # Each entry is {name, category} plus any field that differs from `defaults`:
 #   also      extra categories whose candidate pool also includes this entry
@@ -6,6 +6,7 @@
 #   invoke    auto (router may suggest) | user (only when the user names it: skillOverrides
 #             user-invocable-only, disable-model-invocation, aliases) | internal (spawned by
 #             another skill) | "off" (skillOverrides off; quote it, YAML reads bare off as false)
+#             | duplicate (a second copy of a skill listed under another name; never routed)
 #   kind      skill | command | agent. Agents get their own namespace, so a skill and an agent
 #             may share a name (code-tour).
 #   projects  repos whose .claude/agents carry this agent
@@ -44,12 +45,15 @@ sources:
     - {name: "my-skills:addyosmani-spec-driven-development", category: plan-and-spec}
     - {name: "my-skills:addyosmani-test-driven-development", category: test, also: [debug]}
     - {name: "my-skills:addyosmani-using-agent-skills", category: claude-setup}
-    - {name: "my-skills:analogy", category: think-and-research}
     - {name: "my-skills:audit-numeric-types", category: review-and-audit}
     - {name: "my-skills:baton-pass", category: work-tracking}
     - {name: "my-skills:baton-runner-managed", category: agents-and-automation, invoke: user}
     - {name: "my-skills:big-next-job", category: agents-and-automation}
     - {name: "my-skills:walk-off", category: agents-and-automation}
+    - {name: "my-skills:creating-mods", category: claude-setup, also: [build-code]}
+    - {name: "my-skills:creating-themes", category: claude-setup, also: [frontend-and-design]}
+    - {name: "my-skills:icon-switcher", category: frontend-and-design}
+    - {name: "my-skills:you-cant-handle-the-truth", category: work-tracking}
     - {name: "my-skills:spec-to-test-development", category: test, also: [plan-and-spec, build-code]}
     - {name: "my-skills:workflow-router", category: agents-and-automation, invoke: internal}  # run by its own jev_route.py hook
     - {name: "my-skills:bro-down", category: writing-and-communication, action: prompt, invoke: user}
@@ -59,15 +63,12 @@ sources:
     - {name: "my-skills:claude-md-trim", category: claude-setup}
     - {name: "my-skills:cloud-environment-setup", category: claude-setup}
     - {name: "my-skills:code-cleaver", category: review-and-audit, invoke: user}
-    - {name: "my-skills:concept-fan", category: think-and-research}
     - {name: "my-skills:daily-loop", category: claude-setup}
     - {name: "my-skills:drift-status-check", category: work-tracking, also: [plan-and-spec], invoke: user}
     - {name: "my-skills:dw-review", category: review-and-audit}
     - {name: "my-skills:finding-fixer", category: review-and-audit}
     - {name: "my-skills:i-have-adhd", category: writing-and-communication, action: prompt, invoke: user}
-    - {name: "my-skills:inversion", category: think-and-research}
     - {name: "my-skills:iron-ham-split", category: git-and-release}
-    - {name: "my-skills:lateral", category: think-and-research}
     - {name: "my-skills:mattpocock-codebase-design", category: design-architecture}
     - {name: "my-skills:mattpocock-domain-modeling", category: design-architecture}
     - {name: "my-skills:mattpocock-git-guardrails-claude-code", category: claude-setup, also: [git-and-release]}
@@ -80,19 +81,14 @@ sources:
     - {name: "my-skills:outline-transcript", category: work-tracking}
     - {name: "my-skills:pr-merge-cleanup", category: git-and-release}
     - {name: "my-skills:pr-review-router", category: review-and-audit}
-    - {name: "my-skills:provocation", category: think-and-research}
-    - {name: "my-skills:random-stimulus", category: think-and-research}
     - {name: "my-skills:remote-session-orchestration", category: agents-and-automation}
     - {name: "my-skills:resolve-user-skill", category: claude-setup}
-    - {name: "my-skills:scamper", category: think-and-research}
-    - {name: "my-skills:six-hats", category: think-and-research}
     - {name: "my-skills:skill-sheriff-cc", category: claude-setup, also: [review-and-audit]}
     - {name: "my-skills:spec-tacular", category: plan-and-spec, invoke: user}
     - {name: "my-skills:vercel-agent-browser", category: agents-and-automation, also: [test]}
     - {name: "my-skills:vercel-computer-use", category: agents-and-automation}
     - {name: "my-skills:vista-improve-prompt", category: writing-and-communication}
     - {name: "my-skills:weekly-wrapup", category: work-tracking, invoke: user}
-    - {name: "my-skills:worst-idea", category: think-and-research}
     - {name: "my-skills:wrapup-specs", category: plan-and-spec, also: [work-tracking]}
     - {name: "my-skills:zoom-out", category: design-architecture, invoke: user}
     - {name: "my-skills:baton-runner", category: agents-and-automation, invoke: user}
@@ -273,12 +269,13 @@ sources:
   # Symlinked ones were tagged from their upstream SKILL.md; # by-name marks those with no description here.
   claude-config:
     - {name: ask-jev, category: think-and-research}
-    - {name: baton-runner, category: agents-and-automation, invoke: user}
     - {name: build-lil-things, category: build-code}  # by-name
     - {name: claude-handoff, category: work-tracking, invoke: "off"}
     - {name: code-review, category: review-and-audit}
     - {name: computer-use, category: agents-and-automation}  # by-name
-    - {name: domain-modeling, category: design-architecture}
+    - {name: creating-mods, category: claude-setup, also: [build-code], invoke: duplicate}
+    - {name: creating-themes, category: claude-setup, also: [frontend-and-design], invoke: duplicate}
+    - {name: domain-modeling, category: design-architecture, invoke: duplicate}
     - {name: fascc-review, category: review-and-audit, also: [security]}
     - {name: find-skills, category: claude-setup}  # by-name
     - {name: gemini-api-dev, category: build-code, invoke: "off"}  # by-name
@@ -289,7 +286,7 @@ sources:
     - {name: hyper-jev, category: build-code, also: [agents-and-automation]}
     - {name: idea, category: work-tracking, also: [think-and-research]}
     - {name: ideas, category: work-tracking, invoke: user}
-    - {name: improve-codebase-architecture, category: design-architecture, invoke: user}
+    - {name: improve-codebase-architecture, category: design-architecture, invoke: duplicate}
     - {name: loop-me, category: plan-and-spec, invoke: user}
     - {name: mempalace, category: claude-setup}  # by-name
     - {name: mempalace-recall, category: claude-setup}  # by-name
@@ -299,8 +296,8 @@ sources:
     - {name: paxel-remote-setup, category: claude-setup}
     - {name: planning-with-files, category: plan-and-spec}  # by-name
     - {name: pr, category: git-and-release, also: [writing-and-communication], invoke: "off"}
-    - {name: prototype, category: build-code}
-    - {name: research, category: think-and-research}
+    - {name: prototype, category: build-code, invoke: duplicate}
+    - {name: research, category: think-and-research, invoke: duplicate}
     - {name: research-spike-and-poc, category: think-and-research, also: [build-code]}  # by-name
     - {name: retro, category: work-tracking, invoke: user}
     - {name: reverse-engineer-anything, category: think-and-research, invoke: "off"}  # by-name
@@ -310,8 +307,9 @@ sources:
     - {name: triage, category: work-tracking, invoke: user}
     - {name: wait-what, category: writing-and-communication, invoke: user}
     - {name: wayfinder, category: plan-and-spec, also: [agents-and-automation], invoke: user}
-    - {name: wizard, category: git-and-release}
-    - {name: writing-for-agents, category: claude-setup, also: [writing-and-communication]}
+    - {name: skill-security-audit, category: security, also: [claude-setup]}
+    - {name: wizard, category: git-and-release, invoke: duplicate}
+    - {name: writing-for-agents, category: claude-setup, also: [writing-and-communication], invoke: duplicate}
     - {name: writing-fragments, category: writing-and-communication, invoke: user}
     - {name: writing-shape, category: writing-and-communication, invoke: user}
 
@@ -332,7 +330,8 @@ sources:
     - {name: code-review-openskills, category: review-and-audit}
     - {name: code-simplify, category: review-and-audit}
     - {name: code-tour, category: writing-and-communication, also: [design-architecture]}
-    - {name: codebase-design, category: design-architecture}
+    - {name: audit-agent-run-evidence, category: review-and-audit, also: [agents-and-automation]}
+    - {name: codebase-design, category: design-architecture, invoke: duplicate}
     - {name: codebase-onboarding, category: writing-and-communication, also: [design-architecture]}
     - {name: create-skill, category: claude-setup}
     - {name: database-migrations, category: build-code}
@@ -342,10 +341,10 @@ sources:
     - {name: docker-patterns, category: git-and-release}
     - {name: error-handling, category: build-code}
     - {name: ffmpeg-skill, category: agents-and-automation}
-    - {name: git-guardrails-claude-code, category: claude-setup, also: [git-and-release]}
+    - {name: git-guardrails-claude-code, category: claude-setup, also: [git-and-release], invoke: duplicate}
     - {name: git-workflow, category: git-and-release}
     - {name: github-ops, category: git-and-release}
-    - {name: grilling, category: think-and-research, also: [plan-and-spec], invoke: user}
+    - {name: grilling, category: think-and-research, also: [plan-and-spec], invoke: duplicate}
     - {name: hf-cli, category: build-code, invoke: "off"}  # by-name
     - {name: implement-spec, category: build-code, invoke: user}
     - {name: knowledge-ops, category: claude-setup}
@@ -361,7 +360,6 @@ sources:
     - {name: summarize-session, category: work-tracking}
     - {name: tdd-workflow, category: test}
     - {name: teach, category: think-and-research, invoke: "off"}
-    - {name: three-agent-wf, category: agents-and-automation}  # by-name
     - {name: to-spec, category: plan-and-spec, invoke: user}
     - {name: to-tickets, category: plan-and-spec, also: [work-tracking], invoke: user}
     - {name: ui-ux-pro-max, category: frontend-and-design}
@@ -369,18 +367,18 @@ sources:
     - {name: work, category: build-code, invoke: user}
     - {name: writing-beats, category: writing-and-communication, invoke: user}
 
-  # Skills from enabled local plugins whose source repos are public (ThinkTime, idea-autopsy,
+  # Skills from enabled local plugins whose source repos are public (think-time, idea-autopsy,
   # session-stickler, yt-eval). Other enabled plugins are untagged; `catalog` lists their skills.
   local-plugins:
-    - {name: "ThinkTime:hackathon-idea-nebula", category: think-and-research}
-    - {name: "ThinkTime:hackathon-judge", category: think-and-research, also: [review-and-audit]}
-    - {name: "ThinkTime:i-cant-even", category: design-architecture, also: [think-and-research], invoke: user}
-    - {name: "ThinkTime:idea-nebula", category: think-and-research, also: [business]}
-    - {name: "ThinkTime:idea-nebula-product", category: think-and-research}
-    - {name: "ThinkTime:idea-panel", category: think-and-research}
-    - {name: "ThinkTime:improve-me", category: claude-setup}
-    - {name: "ThinkTime:swot-analysis", category: think-and-research, also: [business]}
-    - {name: "ThinkTime:versus", category: claude-setup, also: [test], invoke: user}
+    - {name: "think-time:hackathon-idea-nebula", category: think-and-research}
+    - {name: "think-time:hackathon-judge", category: think-and-research, also: [review-and-audit]}
+    - {name: "think-time:i-cant-even", category: design-architecture, also: [think-and-research], invoke: user}
+    - {name: "think-time:idea-nebula", category: think-and-research, also: [business]}
+    - {name: "think-time:idea-nebula-product", category: think-and-research}
+    - {name: "think-time:idea-panel", category: think-and-research}
+    - {name: "think-time:improve-me", category: claude-setup}
+    - {name: "think-time:swot-analysis", category: think-and-research, also: [business]}
+    - {name: "think-time:versus", category: claude-setup, also: [test], invoke: user}
     - {name: "idea-autopsy:evaluate-proposal-harsh", category: review-and-audit, also: [think-and-research]}
     - {name: "idea-autopsy:iterate-to-v2", category: writing-and-communication, also: [think-and-research]}
     - {name: "idea-autopsy:strategize-from-verdict", category: think-and-research}

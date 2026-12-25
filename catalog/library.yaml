@@ -8,7 +8,7 @@
 # Sources left out here (cloud-synced, benchmark-labels) are never routed in library mode.
 sources:
   my-skills:
-    - ~/Projects/my-skills/skills/{skill}/SKILL.md
+    - ~/projects/my-skills/skills/{skill}/SKILL.md
     - ~/.claude/plugins/cache/z0rd0nlander/my-skills/*/skills/{skill}/SKILL.md
   claude-config:
     - ~/.claude/skills/{skill}/SKILL.md
@@ -18,8 +18,12 @@ sources:
     - ~/.agents/skills/{skill}/SKILL.md
   local-plugins:
     - ~/.claude/plugins/cache/z0rd0nlander/{plugin}/*/skills/{skill}/SKILL.md
+    # think-time keeps each skill in a folder of its own: <version>/<skill>/skills/<skill>/SKILL.md
+    - ~/.claude/plugins/cache/z0rd0nlander/{plugin}/*/{skill}/skills/{skill}/SKILL.md
     - ~/.claude/plugins/cache/*/{plugin}/*/skills/{skill}/SKILL.md
   agents-parked:
     - ~/.claude/agents-parked/{skill}.md
   project-agents:
-    - ~/Projects/*/.claude/agents/{skill}.md
+    - ~/projects/*/.claude/agents/{skill}.md
+    # a repo one level down, such as vista-root/vbe
+    - ~/projects/*/*/.claude/agents/{skill}.md

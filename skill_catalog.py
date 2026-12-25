@@ -6,7 +6,8 @@
   ("manual"), else a keyword rule ("rule:<hits>"), else "uncategorized".
 - pools() lists the routable names per category, including `also`. On a live roster that is
   invoke "auto" only. A library entry is deployed by file path, so the host's "user" and "off"
-  switches do not stop it: library() also returns those, and only "internal" stays out.
+  switches do not stop it: library() also returns those. "internal" stays out, and so does
+  "duplicate", a second copy of a skill that is listed under another name.
 - rank() trims a large pool by request relevance: inverse-frequency weighting with name hits
   worth 3 and description hits worth 2, after agentic-awesome-skills' outcomeDiscovery.ts.
 - library() resolves each routable catalog entry to its file on disk through the path
@@ -30,7 +31,7 @@ CATALOG_DIR = Path(__file__).resolve().parent / "catalog"
 LIBRARY_FILE = Path(os.environ.get("JEV_LIBRARY") or CATALOG_DIR / "library.yaml")
 KINDS = {"skill", "command", "agent"}
 ACTIONS = {"prompt", "session", "agent"}
-INVOKES = {"auto", "user", "internal", "off"}
+INVOKES = {"auto", "user", "internal", "off", "duplicate"}
 LIBRARY_INVOKES = {"auto", "user", "off"}
 REASONS = {"manual", "override", "rule"}
 ENTRY_FIELDS = {"name", "category", "also", "kind", "action", "invoke", "reason", "projects"}
@@ -199,7 +200,7 @@ def library(catalog: dict, library_file: Path = LIBRARY_FILE) -> tuple[list[dict
     """Router entries for every catalog skill and agent whose file resolves, plus the misses.
 
     Entries tagged "user" or "off" are included: those switches govern the host's own skill
-    loading, and a library pick is handed over as a file to read. "internal" entries and
+    loading, and a library pick is handed over as a file to read. "internal" and "duplicate" entries and
     commands are left out.
 
     library.yaml maps a catalog source to path templates tried in order. {plugin} and {skill}
