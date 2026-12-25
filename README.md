@@ -239,12 +239,12 @@ python3 tests/test_compact.py
 
 ## ask_jev_files.py CLI
 
-`ask_jev_files.py` asks Jev typed questions about files, one chosen file, or one situation, and prints JSON, so an agent branches on numbers without reading the files. Whole files only (no chunking). It runs from any repo: "the repo" is the git toplevel of the current directory, and paths in the output are repo-relative. From another repo, call it by its path in the JevDev checkout (the `ask-jev` skill uses `/home/alex/Projects/jev-dev`).
+`ask_jev_files.py` asks Jev typed questions about files, one chosen file, or one situation, and prints JSON, so an agent branches on numbers without reading the files. Whole files only (no chunking). It runs from any repo: "the repo" is the git toplevel of the current directory, and paths in the output are repo-relative. From another repo, call it by its path in the JevDev checkout (the `ask-jev` skill uses `/home/alex/projects/jev-dev`).
 
 ```
-python3 /home/alex/Projects/jev-dev/ask_jev_files.py files [-r] -q QUESTIONS_JSON PATH_OR_GLOB...
-python3 /home/alex/Projects/jev-dev/ask_jev_files.py pick  -q QUESTION_TEXT PATH...
-python3 /home/alex/Projects/jev-dev/ask_jev_files.py ask   -q QUESTIONS_JSON [--state TEXT] [--paths P...] [--command CMD]
+python3 /home/alex/projects/jev-dev/ask_jev_files.py files [-r] -q QUESTIONS_JSON PATH_OR_GLOB...
+python3 /home/alex/projects/jev-dev/ask_jev_files.py pick  -q QUESTION_TEXT PATH...
+python3 /home/alex/projects/jev-dev/ask_jev_files.py ask   -q QUESTIONS_JSON [--state TEXT] [--paths P...] [--command CMD]
 ```
 
 Every subcommand takes `--model` (default `JEV_MODEL`, else `jev-latest`).
@@ -416,7 +416,7 @@ bash smoke.sh <claude|codex|agy> <bash|write|compact|ask|ask-skill|skill> [--rea
 | `ask-skill` | `/ask-jev` triages `python3 tests/test_sentinel.py` | shows the reply, which names a `kind` with a confidence, then the row | prints manual steps |
 | `skill` | `/hyper-jev` replies with its Purpose line | shows the reply | prints manual steps |
 
-`--read` prints the newest row for that host and feature without running the host. `--user` checks the user-scope install from another repo (`bash smoke.sh <claude|agy> bash --user` runs from `/home/alex/Projects/BotHaus`).
+`--read` prints the newest row for that host and feature without running the host. `--user` checks the user-scope install from another repo (`bash smoke.sh <claude|agy> bash --user` runs from `/home/alex/projects/BotHaus`).
 
 ## Install check
 
@@ -446,7 +446,7 @@ Runs the gates, advisor, and skills in every repo on this machine from the prima
 1. `python3 install_user.py` (idempotent; `--home` and `--jevdev` override the defaults, `--remove` deletes what it owns). It merges `~/.codex/hooks.json`, writes the `jevdev` hook in `~/.gemini/config/hooks.json`, links the two skills into `~/.agents/skills` and `~/.gemini/antigravity-cli/skills`, links `jev` and `jev-selfcheck` into `~/.local/bin`, creates `~/.local/state/jevdev`, and prints the Claude snippet. A real file or directory at a link path is refused (exit 2) and nothing changes, so move an existing `~/.local/bin/jev` copy aside first.
 2. Claude: open a ClaudeConfig PR with the printed snippet (`~/.claude/settings.json` hooks, the `CLAUDE_CODE_PLUGIN_DIRS` entry that loads `pruner/`, two `Edit` deny rules for `pruner/` and `with_jev_key.sh`, plus two `ln -s` lines for the Claude skill links). Merge and pull it while no Claude session runs; running sessions rewrite that file.
 3. Codex: open `codex` anywhere and trust the new hooks in `/hooks`. A later run that changes a command replaces it in place, so only these hooks need trusting again. `--remove` deletes them, so hooks of other tools after them move and need trusting again too.
-4. After every merge here: `git -C ~/Projects/jev-dev pull` (the hooks run that checkout; keep it on `main`).
+4. After every merge here: `git -C ~/projects/jev-dev pull` (the hooks run that checkout; keep it on `main`).
 5. Check: `python3 check_install.py --scope user` and `jev-selfcheck`. Live smoke: `bash smoke.sh <claude|agy> bash --user`.
 
 ```bash
