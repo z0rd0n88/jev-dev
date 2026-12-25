@@ -10,7 +10,7 @@ import { buildJevRequest, estimateTokens, parseJevResponse } from '../src/jev.js
 import { classifyOutput, exceedsOutputThreshold, looksBinary, MIN_OUTPUT_TOKENS, recoveryFooter, trimOutput } from '../src/output.js';
 import type { TrimOutputResult } from '../src/output.js';
 import type { JevAsker } from '../src/jev.js';
-import { looksSecret, redact } from '../src/secrets.js';
+import { hasSecret, looksSecret } from '../src/secrets.js';
 import { classifyInformation } from '../src/retention.js';
 import type { InformationCategory } from '../src/retention.js';
 
@@ -122,7 +122,7 @@ export function goalFromMessages(messages: readonly SessionMessage[]): string {
     const message = messages[i]!;
     if (message.role !== 'user' || message.toolResults?.length) continue;
     const text = message.text.replace(INJECTED, '').slice(0, 4_000);
-    if (text.trim() && redact(text) === text) goals.unshift(text.slice(0, 500));
+    if (text.trim() && !hasSecret(text)) goals.unshift(text.slice(0, 500));
   }
   return goals.join('\n');
 }
