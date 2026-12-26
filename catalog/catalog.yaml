@@ -47,7 +47,6 @@ sources:
     - {name: "my-skills:addyosmani-using-agent-skills", category: claude-setup}
     - {name: "my-skills:audit-numeric-types", category: review-and-audit}
     - {name: "my-skills:baton-pass", category: work-tracking}
-    - {name: "my-skills:baton-runner-managed", category: agents-and-automation, invoke: user}
     - {name: "my-skills:big-next-job", category: agents-and-automation}
     - {name: "my-skills:walk-off", category: agents-and-automation}
     - {name: "my-skills:creating-mods", category: claude-setup, also: [build-code]}
